@@ -401,7 +401,7 @@ const Calls = (() => {
         el("button", { class: "yes", onclick: answer(c.video) }, icon(c.video ? "video" : "phone"), "Answer"))));
     ringer.hidden = false;
     const shake = () => { if (phone) navigator.vibrate?.([400, 200, 400]); };
-    Sounds.ring(); shake();
+    Sounds.ring(soundNow("ring", c.group)); shake();
     let n = 0;
     ringTimer = setInterval(() => { if (++n % 2 === 0) shake(); refresh(true); }, 1500);
   }

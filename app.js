@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 8;         // raise together with version.json when the screens change
+const SCREENS = 9;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -958,7 +958,7 @@ const PARTS = {
   look: ["Look", "palette", () => (pictureOf() === "own" ? "My picture" : PICTURES[pictureOf()].name)],
   notify: ["Notifications", "bell", () => (canPush && !data.me.subscribed ? "Off on this device" : data.me.push_buzz && data.me.push_msgs ? "All on" : "Some off")],
   quiet: ["Quiet hours", "moon", () => (data.me.quiet_on ? `${hhmm(data.me.quiet_from)} to ${hhmm(data.me.quiet_to)}` : "Off")],
-  sounds: ["Sound and camera", "sound", () => { const s = store.get("sound") ?? "radio"; return s ? Sounds.list[s]?.[0] || "Radio" : "None"; }],
+  sounds: ["Sound and camera", "sound", () => `Ringtone: ${soundName("ring", soundNow("ring"))}`],
   devices: ["Devices", "laptop", () => (host ? "This computer" : "Phone and computer")],
   privacy: ["Privacy and account", "lock", () => (data.me.show_online ? "Friends see when you're here" : "Your status is hidden")],
   updates: ["Updates", "refresh", () => (update ? "A new version is ready" : "Newest version")],
@@ -1063,12 +1063,16 @@ const PART = {
 function profileScreen() {
   const name = el("input", { type: "text", id: "myname", maxLength: 24, required: true }), area = el("div", { class: "area" }), save = el("button", { class: "main", hidden: true }, "Use this picture");
   name.value = data.me.name;
+  const about = el("input", { type: "text", id: "myabout", maxLength: 80, placeholder: "At work till 4" }); about.value = data.me.about || "";
   const pic = cropArea(area, { circle: "Circle" }, () => { save.hidden = false; });
   save.addEventListener("click", doing(async () => { await api("settings", { avatar: await upload(await pic.result()) }); toast("Picture saved"); render(); }));
   page("Your profile", { back: wide() ? undefined : () => go("settings") },
     el("div", { class: "person" }, face(data.me, 112), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "Your friend code")), pic.buttons, el("p", { class: "note" }, "A GIF gives you a moving picture."), area, save,
     data.me.avatar && el("button", { class: "plain", onclick: doing(async () => { await api("settings", { avatar: null }); render(); }) }, "Remove picture"),
-    el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); render(); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")));
+    el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); render(); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")),
+    el("form", { onsubmit: doing(async () => { await api("settings", { about: about.value }); toast("Saved"); }) }, el("label", { for: "myabout" }, "About you"), about, el("button", { class: "wide" }, "Save")),
+    el("section", {}, el("h2", {}, "Profile sound"), el("p", { class: "note" }, "Plays when somebody opens your profile and taps your picture."),
+      soundField(data.me.sound, async (sound) => { await api("settings", { sound }); toast(sound ? "Profile sound saved" : "Profile sound removed"); }, 6)));
 }
 
 function computerScreen() {
@@ -1236,10 +1240,10 @@ async function listen() {
       if (host) {
         if (asked && out.asker) tell({ kind: "friend", from: out.asker });
         for (const d of out.news) {
-          if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(store.get("sound") ?? "radio"), i * 900);
-          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) { tell(d); if (!["buzz", "call", "notify"].includes(d.kind)) Sounds.play(store.get("msgsound") ?? ""); }
+          if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(soundNow("buzz", d.group)), i * 900);
+          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) { tell(d); if (!["buzz", "call", "notify"].includes(d.kind)) Sounds.play(soundNow("msg", d.group)); }
         }
-      } else if (!data?.me.subscribed && out.news.some((d) => d.kind === "buzz")) Sounds.play(store.get("sound") ?? "radio"); // no push here, so make the sound ourselves
+      } else if (!data?.me.subscribed && out.news.some((d) => d.kind === "buzz")) Sounds.play(soundNow("buzz", out.news.find((d) => d.kind === "buzz").group)); // no push here, so make the sound ourselves
       if (changed || first) refresh(out.news.some((d) => d.kind === "call"), out.state);
     } catch { await pause(document.hidden || stop.signal.aborted ? 300 : 5000); }
     clearTimeout(limit);
@@ -1263,7 +1267,7 @@ if (canPush) {
   navigator.serviceWorker.addEventListener("message", async ({ data: d }) => {
     if (d.friends) go("friends");
     else if (d.show && data) { await refresh(); if (conv(d.show)) go("chat", { id: d.show }); }
-    else if (d.kind === "buzz") { Sounds.play(store.get("sound") ?? "radio"); navigator.vibrate?.(d.urgent ? [500, 150, 500] : [250, 100, 250]); }
+    else if (d.kind === "buzz") { Sounds.play(soundNow("buzz", d.group)); navigator.vibrate?.(d.urgent ? [500, 150, 500] : [250, 100, 250]); }
     refresh();
   });
 }

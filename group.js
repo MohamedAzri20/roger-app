@@ -32,7 +32,7 @@ function personMenu(p, c) {
   if (p.me) return [];
   const chat = data.convs.find((x) => x.kind === "direct" && x.friend === p.id), group = { group: c.id, person: p.id };
   return [
-    chat && ["Message", () => go("chat", { id: chat.id })], chat && ["Buzz", buzzNow(chat)], chat && ["Voice call", callNow(chat, false)], chat && ["Video call", callNow(chat, true)],
+    ["Profile", () => profileSheet(p)], chat && ["Message", () => go("chat", { id: chat.id })], chat && ["Buzz", buzzNow(chat)], chat && ["Voice call", callNow(chat, false)], chat && ["Video call", callNow(chat, true)],
     isAdmin(c) && !p.owner && [p.admin ? "Remove as admin" : "Make admin", run("admin", { ...group, admin: !p.admin })],
     isAdmin(c) && !p.owner && ["Remove from group", () => confirmSheet(`Remove ${p.name}?`, "They can't read or write here any more. The group code changes too.", "Remove", async () => { await api("remove", group); render(); }), "stop"],
     [`Block ${p.name}`, () => confirmSheet(`Block ${p.name}?`, "You won't get their messages, buzzes or calls. They aren't told.", "Block", async () => { await api("block", { person: p.id }); conv(c.id) ? render() : go("home"); }), "stop"]];
@@ -44,7 +44,8 @@ function infoScreen() {
   const act = (action, fields) => doing(async () => { const out = await api(action, fields); if (out.waiting) toast("An admin has to say yes first."); render(); });
   const addable = group && may(c, "who_adds") ? friends().filter((f) => !c.people.some((p) => p.id === f.friend)) : [];
   if (!group) return page("Friend", { back },
-    el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name), !c.gone && el("p", { class: "note" }, statusWords(statusOf(c.friend)))),
+    c.gone ? el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name)) : profileCard(personOf(c), c.friend),
+    !c.gone && chatSounds(c),
     el("section", { class: "list" },
       !c.gone && el("button", { class: "wide", onclick: () => searchSheet(c) }, "Search this chat"),
       !c.gone && el("button", { class: "wide", onclick: () => go("walkie", { id: c.id }) }, "Open the walkie-talkie"),
@@ -71,6 +72,7 @@ function infoScreen() {
       [["who_writes", "Write messages", "And buzz, and start calls"], ["who_adds", "Add people", ""], ["who_edits", "Change the group", "Name, picture, description and pins"]].map(([k, title, note]) =>
         line(title, note, choices(RULES, c.rules[k], (v) => api("group_rules", { group: c.id, [k]: v }).catch((e) => { toast(e.message); render(); })))),
       line("New people wait for a yes", "An admin lets them in", el("input", { type: "checkbox", class: "switch", checked: c.rules.approve, onchange: (e) => api("group_rules", { group: c.id, approve: e.target.checked }).then(render, (x) => { toast(x.message); render(); }) }))),
+    chatSounds(c),
     el("section", { class: "list" },
       el("button", { class: "wide", onclick: () => searchSheet(c) }, "Search this chat"), el("button", { class: "wide", onclick: () => go("walkie", { id: c.id }) }, "Open the walkie-talkie"),
       el("button", { class: "wide", onclick: act("mute", { group: c.id, muted: !c.muted }) }, c.muted ? "Unmute" : "Mute"),

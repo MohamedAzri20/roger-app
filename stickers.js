@@ -70,6 +70,8 @@ function stickerSheet(send) {
   }
   function ownOptions(s) {
     openSheet("Your sticker", el("div", { class: "sample" }, stickerBox(s, 118)), el("div", { class: "two" }, el("button", { class: "wide", onclick: open }, "Back"), el("button", { class: "main", onclick: () => give({ sticker: s.id }, s.sound) }, "Send")),
+      el("h3", {}, "Movement"), choices(MOTIONS, s.motion || "none", doingChoice(async (m) => { await api("sticker_edit", { sticker: s.id, motion: m, sound: s.sound }); ownOptions(mine(s.id)); })),
+      el("h3", {}, "Sound"), soundField(s.sound, async (sound) => { await api("sticker_edit", { sticker: s.id, motion: s.motion, sound }); toast("Sticker saved"); s = mine(s.id) || s; }, 8),
       el("button", { class: "plain stop", onclick: sure("Tap again to delete", async () => { await api("sticker_delete", { sticker: s.id }); open(); }) }, "Delete sticker"));
   }
   function open() {
@@ -139,27 +141,75 @@ function wordsScreen() {
 }
 
 // ---------- choosing sounds ----------
-const SOUND_KINDS = { ring: ["Ringtone", "ring", "classic", "For calls"], buzz: ["Buzz sound", "sound", "radio", "When a friend buzzes you"], msg: ["Message sound", "msgsound", "", "When a chat you aren't looking at gets a message"] };
-const soundNow = (kind) => { const [, key, first] = SOUND_KINDS[kind], id = store.get(key) ?? first; return id.startsWith("own-") && !Sounds.own().some((x) => x.id === id) ? first : id; };
-const soundName = (kind, id) => !id ? "None" : id.startsWith("own-") || kind !== "ring" ? Sounds.name(id) : Sounds.rings[id]?.[0] || "Roger";
-function soundRow(kind) {
-  const now = el("b", {}, soundName(kind, soundNow(kind)));
-  return el("button", { class: "line soundrow", onclick: () => soundSheetFor(kind, () => { now.textContent = soundName(kind, soundNow(kind)); }) }, el("span", { class: "grow" }, el("span", { class: "title" }, SOUND_KINDS[kind][0]), el("span", { class: "note" }, SOUND_KINDS[kind][3])), now);
+const SOUND_KINDS = { ring: ["Ringtone", "ring", "classic", "For calls", "When they call"], buzz: ["Buzz sound", "sound", "radio", "When a friend buzzes you", "When a buzz arrives here"], msg: ["Message sound", "msgsound", "", "When a chat you aren't looking at gets a message", "When you aren't looking at this chat"] };
+// A chat can have sounds of its own: { chat: { ring, buzz, msg } }, kept on this device.
+const chatTones = () => { try { return JSON.parse(store.get("chatsounds") || "{}"); } catch { return {}; } };
+const isThere = (id) => !id.startsWith("own-") || Sounds.own().some((x) => x.id === id);
+const chatTone = (kind, chat) => { const id = chat && chatTones()[chat]?.[kind]; return typeof id === "string" && isThere(id) ? id : null; };
+const soundNow = (kind, chat) => { const [, key, first] = SOUND_KINDS[kind], id = chatTone(kind, chat) ?? store.get(key) ?? first; return isThere(id) ? id : first; };
+function keepTone(kind, chat, id) {
+  if (!chat) return store.set(SOUND_KINDS[kind][1], id || (kind === "msg" ? null : ""));
+  const all = chatTones(), mine = { ...all[chat], [kind]: id };
+  if (id === null) delete mine[kind];
+  if (Object.keys(mine).length) all[chat] = mine; else delete all[chat];
+  store.set("chatsounds", JSON.stringify(all));
 }
-function soundSheetFor(kind, changed) {
-  const [title, key] = SOUND_KINDS[kind], box = el("div", { class: "soundlist", role: "radiogroup", "aria-label": title });
+const soundName = (kind, id) => !id ? "None" : id.startsWith("own-") || kind !== "ring" ? Sounds.name(id) : Sounds.rings[id]?.[0] || "Roger";
+function soundRow(kind, chat) {
+  const words = () => chat && chatTone(kind, chat) === null ? "Same as usual" : soundName(kind, soundNow(kind, chat)), now = el("b", {}, words());
+  return el("button", { class: "line soundrow", onclick: () => soundSheetFor(kind, () => { now.textContent = words(); }, chat) }, el("span", { class: "grow" }, el("span", { class: "title" }, SOUND_KINDS[kind][0]), el("span", { class: "note" }, SOUND_KINDS[kind][chat ? 4 : 3])), now);
+}
+// Sounds for one friend or group.
+function chatSounds(c) {
+  return el("section", { class: "chat-sounds" }, el("h2", {}, c.kind === "group" ? "Sounds for this group" : `Sounds for ${c.name}`), soundRow("ring", c.id), soundRow("buzz", c.id), host && soundRow("msg", c.id),
+    !host && el("p", { class: "note" }, "These play while Roger is open. When it's closed, your phone uses its own sound."));
+}
+function soundSheetFor(kind, changed, chat) {
+  const [title] = SOUND_KINDS[kind], picked = () => chat ? chatTone(kind, chat) : soundNow(kind), box = el("div", { class: "soundlist", role: "radiogroup", "aria-label": title });
   const hear = (id) => { Sounds.hush(); if (kind === "ring") { Sounds.ring(id, true); if (id.startsWith("own-")) setTimeout(Sounds.hush, 8000); } else if (id) Sounds.play(id); };
-  const one = (id, name, more) => el("div", { class: "soundone" }, el("button", { role: "radio", "aria-checked": String(soundNow(kind) === id), onclick: () => { store.set(key, id || (kind === "msg" ? null : "")); hear(id); changed(); paint(); } }, icon(soundNow(kind) === id ? "check" : "sound"), el("span", {}, name)), more);
+  const one = (id, name, more) => el("div", { class: "soundone" }, el("button", { role: "radio", "aria-checked": String(picked() === id), onclick: () => { keepTone(kind, chat, id); hear(id ?? soundNow(kind)); changed(); paint(); } }, icon(picked() === id ? "check" : "sound"), el("span", {}, name)), more);
   function paint() {
     const own = Sounds.own();
-    box.replaceChildren(...[kind !== "ring" && one("", "None"), ...Object.entries(kind === "ring" ? Sounds.rings : Sounds.list).map(([id, [name]]) => one(id, name)),
+    box.replaceChildren(...[chat && one(null, "Same as usual"), kind !== "ring" && one("", "None"), ...Object.entries(kind === "ring" ? Sounds.rings : Sounds.list).map(([id, [name]]) => one(id, name)),
       own.length > 0 && el("h3", {}, "Yours"), ...own.map((x) => one(x.id, `${x.name}, ${x.seconds} s`, el("button", { class: "plain stop", onclick: sure("Tap again", async () => { await Sounds.drop(x.id); changed(); paint(); }) }, "Delete")))].filter(Boolean));
   }
   const record = el("button", { class: "wide", type: "button" }, "Hold to record");
-  holdToTalk(record, () => true, async (c) => { store.set(key, await Sounds.add(`Recording ${Sounds.own().length + 1}`, c.blob)); changed(); paint(); });
+  holdToTalk(record, () => true, async (c) => { keepTone(kind, chat, await Sounds.add(`Recording ${Sounds.own().length + 1}`, c.blob)); changed(); paint(); });
   record.addEventListener("talk", ({ detail }) => { record.textContent = detail === "live" ? "Recording. Let go to stop" : "Hold to record"; });
   paint();
-  openSheet(title, box, el("h3", {}, "Add your own"), el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(async () => { const f = await Media.pickSound(); if (!f) return; const id = await Sounds.add(f.name.replace(/\.[^.]+$/, ""), f); store.set(key, id); hear(id); changed(); paint(); }) }, "Choose a file"), record),
+  openSheet(title, box, el("h3", {}, "Add your own"), el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(async () => { const f = await Media.pickSound(); if (!f) return; const id = await Sounds.add(f.name.replace(/\.[^.]+$/, ""), f); keepTone(kind, chat, id); hear(id); changed(); paint(); }) }, "Choose a file"), record),
     el("p", { class: "note" }, "The first 30 seconds are used. Your sounds stay on this device."));
   sheet.addEventListener("close", Sounds.hush, { once: true });
 }
+// For choices that talk to the server.
+const doingChoice = (run) => (v) => run(v).catch((e) => toast(e.message));
+
+// A built-in sound, a file or a recording, for something other people will hear.
+function soundField(now, save, most) {
+  const box = el("div", { class: "soundfield" }), keep = async (v) => { try { await save(v); now = v; } catch (e) { toast(e.message); } paint(); };
+  const record = el("button", { class: "wide", type: "button" }, "Hold to record");
+  holdToTalk(record, () => true, async (c) => { const cut = await Media.toWav(c.blob, most, 24000); await keep(await upload(cut.blob)); });
+  record.addEventListener("talk", ({ detail }) => { record.textContent = detail === "live" ? "Recording. Let go to stop" : "Hold to record"; });
+  function paint() {
+    const own = now?.includes("/");
+    box.replaceChildren(line(own ? "Your own sound" : "Sound", "", el("span", { class: "sidebuttons" }, now && el("button", { class: "small soft", type: "button", onclick: () => playSound(now) }, "Play"),
+      pickList("Sound", { ...(own ? { own: "Your own" } : {}), ...soundNames() }, own ? "own" : now || "", (v) => { if (v === "own") return; Sounds.play(v); keep(v); }))),
+      el("div", { class: "two" }, el("button", { class: "wide", type: "button", onclick: doing(async () => { const f = await Media.pickSound(); if (!f) return; const c = await Media.toWav(f, most, 24000); await keep(await upload(c.blob)); }) }, "Choose a file"), record),
+      el("p", { class: "note" }, `The first ${most} seconds are used.`));
+  }
+  paint();
+  return box;
+}
+
+// Somebody's picture, what they wrote about themselves, and their sound.
+const profiles = new Map();
+function profileCard(p, id) {
+  const about = el("p", { class: "about", hidden: true }), hint = el("p", { class: "note", hidden: true }, "Tap the picture to hear their sound"), pic = el("button", { class: "bare profile-pic", "aria-label": `${p.name}'s picture` }, seen({ ...p, id }, 112));
+  let sound = "";
+  const fill = (x) => { about.textContent = x.about; about.hidden = !x.about; sound = x.sound; hint.hidden = !sound; };
+  pic.addEventListener("click", () => { if (!sound) return; playSound(sound); pic.classList.remove("sounding"); void pic.offsetWidth; pic.classList.add("sounding"); });
+  if (profiles.has(id)) fill(profiles.get(id));
+  api("person", { person: id }).then((x) => { profiles.set(id, x); fill(x); }).catch(() => {});
+  return el("div", { class: "person" }, pic, el("h2", {}, p.name), el("p", { class: "note" }, statusWords(statusOf(id))), about, hint);
+}
+const profileSheet = (p) => openSheet("Profile", profileCard(p, p.id));

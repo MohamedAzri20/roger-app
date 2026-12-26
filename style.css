@@ -363,3 +363,4 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 .msg.going { opacity: .72; } .msg.failed { opacity: 1; cursor: pointer; outline: 2px solid #E0526A; } dialog .two { margin-top: 12px; } dialog h3 { margin: 12px 0 6px; }
 .people > .small { justify-content: center; text-align: center; }
 @media (max-width: 350px) { .chat header .round { width: 38px; height: 38px; } .chat header { gap: 4px; } }
+.sidebuttons { display: flex; align-items: center; gap: 8px; min-width: 0; } .soundfield { display: grid; gap: 10px; } .soundfield .two { margin: 0; } .profile-pic { border-radius: 50%; } .sounding { animation: pulse .5s ease-in-out 2; } .chat-sounds .line { min-height: 54px; }
