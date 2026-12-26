@@ -1,24 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const app = $("app"), sheet = $("sheet"), menu = $("menu"), toastBox = $("toast");
-
-const store = {
-  get(k) { try { return localStorage.getItem("roger." + k); } catch { return null; } },
-  set(k, v) { try { v == null ? localStorage.removeItem("roger." + k) : localStorage.setItem("roger." + k, v); } catch { /* private mode */ } },
-};
+const app = $("app"), topBar = $("top"), sheet = $("sheet"), menu = $("menu"), toastBox = $("toast");
 
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(navigator.userAgent);
 const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-// Inside the Windows app. It can't get push messages, so it keeps a question open to the server instead.
-const host = window.chrome?.webview || null;
 const canPush = !host && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-// Colour, and the text colour that reads well on it.
-const ACCENTS = { Sun: ["#FFC72C", "#15171C"], Blue: ["#1F6FEB", "#FFFFFF"], Mint: ["#5CD0AA", "#15171C"], Sky: ["#7DB8FF", "#15171C"], Coral: ["#FF8F77", "#15171C"],
-  Lilac: ["#BBA4FF", "#15171C"], Rose: ["#FF96BF", "#15171C"], Lime: ["#B2DA52", "#15171C"], Forest: ["#1F7A46", "#FFFFFF"], Graphite: ["#4A5060", "#FFFFFF"] };
-const FONTS = { System: "var(--system)", Inter: "Inter, var(--system)", Nunito: "Nunito, var(--system)", Lexend: "Lexend, var(--system)", Outfit: "Outfit, var(--system)" };
-const BUTTONS = { apple: "Apple-like", rounded: "Rounded", square: "Square" };
 const FACES = ["#FFC72C", "#63D6B0", "#86BCFF", "#FF967F", "#BFA8FF", "#FF9CC4"];
 const MOTIONS = { none: "Still", bounce: "Bounce", wobble: "Wobble", spin: "Spin", pulse: "Pulse", shake: "Shake", float: "Float", jump: "Jump" };
 // Starter stickers: [picture, motion, sound]
@@ -33,6 +21,8 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
+const SCREENS = 5;         // raise together with version.json when the screens change
+let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
 let skipInstall = false, skipPush = false, installPrompt = null;
@@ -64,6 +54,9 @@ const ICONS = {
   full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", down: "M6 9l6 6 6-6", chats: "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-5 4v-4H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z",
   people: "M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.200M18 14.500c2.200.8 3.500 2.700 3.500 5.500",
   settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z",
+  palette: "M12 3a9 9 0 0 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11h.01M10.500 7.500h.01M15 7.800h.01", moon: "M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z",
+  sound: "M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", laptop: "M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2 19h20", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
+  refresh: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4", check: "M5 12.500l4.500 4.500L19 7.500", next: "M9 5l7 7-7 7",
   sticker: "M12 3a9 9 0 1 0 9 9c-5 0-9-4-9-9zM12 3c1 5 4 8 9 9M8.500 14.500c1 1.500 3 2 4.500 1.500",
 };
 function icon(name) {
@@ -90,12 +83,12 @@ function toast(text) {
   toastTimer = setTimeout(() => toastBox.classList.remove("on"), 3500);
 }
 
-async function request(url, body, headers) {
+async function request(url, body, headers, stop) {
   const token = store.get("token");
   let res;
   try {
     res = await fetch(url, { method: "POST", body, headers: { ...headers, ...(token ? { "x-roger-device": token } : {}) },
-      signal: AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined });
+      signal: stop || (AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined) });
   } catch { throw new Error("Can't reach Roger. Check your internet connection."); }
   const out = await res.json().catch(() => ({}));
   if (res.status === 401 && token && out.error) { store.set("token", null); data = null; render(); }
@@ -107,8 +100,23 @@ async function request(url, body, headers) {
   return out;
 }
 
-async function api(action, fields = {}) {
-  const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields }), { "content-type": "application/json" });
+// Online means: Roger is open in front of you. On a computer, five minutes without touching it counts as away.
+let lastInput = Date.now(), saidHere = false;
+const device = isIPhone || isAndroid ? "phone" : "computer";
+const amHere = () => !document.hidden && (device === "phone" || Date.now() - lastInput < 300000);
+["pointerdown", "pointermove", "keydown", "wheel"].forEach((k) => addEventListener(k, () => { lastInput = Date.now(); }, { passive: true, capture: true }));
+function sayAway() {
+  if (!saidHere || !store.get("token")) return;
+  saidHere = false;
+  fetch(window.ROGER_URL, { method: "POST", keepalive: true, headers: { "content-type": "application/json", "x-roger-device": store.get("token") }, body: JSON.stringify({ action: "away", here: false, on: device }) }).catch(() => {});
+}
+addEventListener("pagehide", sayAway);
+setInterval(() => { if (!amHere()) sayAway(); }, 15000);
+
+async function api(action, fields = {}, stop) {
+  const seen = ["state", "wait", "call_poll", "send"].includes(action) && amHere();
+  if (seen) saidHere = true;
+  const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields, ...(seen ? { here: true, on: device } : {}) }), { "content-type": "application/json" }, stop);
   if (out.token) store.set("token", out.token);
   if (action === "block") threads.clear(); // what may be shown has changed, so load the chats again
   if (out.convs) { data = out; Calls.sync(out.calls || []); }
@@ -127,7 +135,7 @@ const link = (path) => urls.get(path)?.url || "";
 // Runs something from a button: blocks double taps and shows any error.
 const doing = (fn) => async (e) => {
   e.preventDefault();
-  const btn = e.submitter || (e.currentTarget.tagName === "BUTTON" ? e.currentTarget : null);
+  const btn = e.submitter || (e.currentTarget?.tagName === "BUTTON" ? e.currentTarget : null);
   if (btn?.disabled) return;
   if (btn) btn.disabled = true;
   try { await fn(e); } catch (err) { toast(err.message); } finally { if (btn) btn.disabled = false; }
@@ -170,19 +178,25 @@ function when(iso) {
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-function look() {
-  const mode = store.get("mode") || "auto", root = document.documentElement;
-  const dark = mode === "dark" || mode === "black" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.mode = mode === "black" ? "black" : dark ? "dark" : "light";
-  const [accent, on] = ACCENTS[store.get("accent")] || ACCENTS.Sun;
-  root.style.setProperty("--accent", accent);
-  root.style.setProperty("--on", on);
-  root.style.setProperty("--font", FONTS[store.get("font")] || FONTS.System);
-  root.dataset.buttons = BUTTONS[store.get("buttons")] ? store.get("buttons") : "apple";
-  document.querySelector("meta[name=theme-color]").content = mode === "black" ? "#000000" : dark ? "#17181D" : "#FFFFFF";
-  host?.postMessage({ type: "look", dark, black: mode === "black" });
+// ---------- who is around ----------
+const statusOf = (id) => data?.presence?.[id];
+const span = (from) => { const m = Math.max(0, Math.floor((Date.now() - new Date(from)) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} ${m < 120 ? "hour" : "hours"}` : `${Math.floor(m / 1440)} ${m < 2880 ? "day" : "days"}`; };
+function statusWords(s, long) {
+  if (!s) return "";
+  if (s.s === "call") { const t = span(s.since); return t === "just now" ? "In a call" : `In a call, ${t}`; }
+  if (s.s === "on") return long ? `Online on ${s.on === "computer" ? "a computer" : "a phone"}` : "Online";
+  if (!s.at) return "Offline";
+  const t = span(s.at);
+  return t === "just now" ? "Here just now" : `Here ${t} ago`;
 }
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
+const typists = (group) => (data?.typing || []).filter((x) => x.group === group);
+const typingWords = (c) => { const who = typists(c.id); return !who.length ? "" : c.kind === "direct" ? "Typing..." : who.length > 1 ? `${who.length} people are typing...` : `${who[0].name} is typing...`; };
+const around = () => friends().filter((c) => ["on", "call"].includes(statusOf(c.friend)?.s));
+// A face with a small mark: a dot for online, a phone for in a call, a ring for offline.
+function seen(who, size) {
+  const s = statusOf(who.id);
+  return el("span", { class: "seen" }, face(who, size), s && el("i", { class: `mark ${s.s}`, style: `--m:${Math.max(11, Math.round(size * 0.27))}px` }, s.s === "call" && icon("phone")));
+}
 
 function face(who, size = 52) {
   const id = String(who.id || ""), color = FACES[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length];
@@ -193,7 +207,7 @@ function face(who, size = 52) {
 }
 
 const conv = (id) => data?.convs.find((c) => c.id === id);
-const friends = () => data.convs.filter((c) => c.kind === "direct");
+const friends = () => data.convs.filter((c) => c.kind === "direct" && !c.gone);
 function go(name, extra = {}) { view = { name, ...extra }; if (sheet.open) sheet.close(); render(); scrollTo(0, 0); }
 
 // ---------- notifications ----------
@@ -221,7 +235,7 @@ async function turnOnPush() {
 }
 
 // ---------- first steps ----------
-const setup = (...kids) => { side.replaceChildren(); sideUi = null; app.className = "first"; show(el("div", { class: "setup" }, ...kids)); };
+const setup = (...kids) => { paintTop(); side.replaceChildren(); sideUi = null; app.className = "first"; show(el("div", { class: "setup" }, ...kids)); };
 const logo = () => el("img", { src: "icons/192.png", alt: "", class: "logo" });
 const codeNote = () => {
   const i = invite();
@@ -263,10 +277,11 @@ function pushScreen() {
 
 // ---------- page parts ----------
 const unreadAll = () => data.convs.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+const personOf = (c) => c.kind === "direct" ? { id: c.friend, name: c.name, avatar: c.avatar } : c;
 const badge = (n) => n > 0 && el("b", { class: "count" }, n > 99 ? "99+" : String(n));
-const TABS = () => [["home", "Chats", "chats", unreadAll()], ["friends", "Friends", "people", data.requests.length], ["settings", "Settings", "settings", 0]];
-function page(title, { back, side: extra, tab } = {}, ...kids) {
-  show(el("header", { class: "bar" }, back && el("button", { class: "round", "aria-label": "Back", onclick: back }, icon("back")), el("h1", {}, title), extra),
+const TABS = () => [["home", "Chats", "chats", unreadAll()], ["friends", "Friends", "people", data.requests.length], ["settings", "Settings", "settings", update ? 1 : 0]];
+function page(title, { back, side: extra, tab, above } = {}, ...kids) {
+  show(el("header", { class: "bar" }, back && el("button", { class: "round", "aria-label": "Back", onclick: back }, icon("back")), el("h1", {}, title), extra), above || "",
     el("div", { class: "scroll" }, el("div", { class: "body" }, ...kids)),
     ...(tab && !wide() ? [el("nav", { class: "tabs", "aria-label": "Main" }, TABS().map(([name, label, pic, n]) =>
       el("button", { "aria-current": tab === name ? "page" : false, onclick: () => go(name) }, el("span", { class: "pic" }, icon(pic), badge(n)), label)))] : []));
@@ -274,21 +289,51 @@ function page(title, { back, side: extra, tab } = {}, ...kids) {
 
 // ---------- the left column on a computer ----------
 let sideUi = null, search = "";
-const chatRow = (c) => el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
-  row(face(c.kind === "direct" ? { id: c.friend, name: c.name, avatar: c.avatar } : c, 46), c.name, lastLine(c),
-    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), badge(c.unread))));
+const chatRow = (c) => {
+  const typing = typingWords(c), s = c.kind === "direct" && statusOf(c.friend), call = (data.calls || []).find((x) => x.group === c.id);
+  const note = typing || (call && c.kind === "group" ? "Call going on" : s?.s === "call" ? statusWords(s) : lastLine(c));
+  return el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
+    seen(personOf(c), 44), el("span", { class: "grow" }, el("span", { class: "title" }, c.name), el("span", { class: `note ${typing ? "good" : note !== lastLine(c) ? "busy" : ""}` }, note)),
+    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), badge(c.unread)));
+};
+const hereStrip = () => { const list = around(); return list.length > 0 && el("div", { class: "strip" }, list.map((c) => el("button", { onclick: () => go("chat", { id: c.id }), title: statusWords(statusOf(c.friend), true) }, seen(personOf(c), wide() ? 50 : 62), el("span", {}, c.name)))); };
+
+// ---------- the bar across the top of the window ----------
+// Shows a call you could join. In the Windows app it also holds the window's own buttons.
+function paintTop() {
+  const running = (data?.calls || []).filter((c) => !c.ring && c.id !== Calls.call && !Calls.busy)[0], chat = running && conv(running.group);
+  const frame = host && window.ROGER_FRAME;
+  topBar.hidden = !wide();
+  if (!wide()) return;
+  const win = (what, label, path) => { const b = el("button", { title: label, "aria-label": label, onclick: () => host.postMessage({ type: "window", do: what }) }); b.append(Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "svg"), {})); b.firstChild.setAttribute("viewBox", "0 0 10 10"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", path); b.firstChild.append(p); return b; };
+  topBar.replaceChildren(el("b", {}, "Roger"), chat ? joinCard(running, chat) : "",
+    frame ? el("div", { class: "window" }, win("min", "Minimise", "M0 5H10"), win("max", "Maximise", "M.5 .5H9.500V9.500H.5Z"), win("close", "Close", "M0 0L10 10M10 0L0 10")) : "");
+}
+const lasted = (since) => { const t = Math.max(0, Math.floor((Date.now() - new Date(since)) / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+const joinCard = (call, c) => el("div", { class: "island" }, el("span", { class: "heads" }, (call.people || []).slice(0, 3).map((id) => face(c.people.find((p) => p.id === id) || { id }, 28))),
+  el("b", {}, c.name), call.since ? el("time", { "data-since": call.since }, lasted(call.since)) : el("span", { class: "note" }, "Ringing"), el("button", { onclick: () => Calls.join(call) }, "Join"));
+setInterval(() => document.querySelectorAll("[data-since]").forEach((t) => { t.textContent = lasted(t.dataset.since); }), 1000);
+
 function paintSide() {
   app.className = wide() ? "wide" : "";
+  paintTop();
   if (!wide()) { side.replaceChildren(); sideUi = null; return; }
   if (!sideUi) {
     const input = el("input", { type: "search", id: "find", placeholder: "Search", "aria-label": "Search chats", oninput: (e) => { search = e.target.value; paintSide(); },
       onkeydown: (e) => { if (e.key === "Enter") sideUi.list.querySelector(".row")?.click(); if (e.key === "Escape") { search = input.value = ""; input.blur(); paintSide(); } } });
-    sideUi = { rail: el("nav", { class: "rail", "aria-label": "Main" }), list: el("div", { class: "list" }), input };
-    side.replaceChildren(sideUi.rail, el("div", { class: "column" }, el("header", { class: "bar" }, el("h1", {}, "Chats"), el("button", { class: "round", "aria-label": "Add a friend or group", title: "Add a friend or group", onclick: () => go("add") }, icon("plus"))), el("div", { class: "find" }, input), sideUi.list));
+    sideUi = { rail: el("nav", { class: "rail", "aria-label": "Main" }), list: el("div", { class: "list" }), head: el("h1", {}), strip: el("div", {}), input };
+    sideUi.chats = el("div", { class: "column" }, el("header", { class: "bar" }, sideUi.head, el("button", { class: "round", "aria-label": "Add a friend or group", title: "Add a friend or group", onclick: () => go("add") }, icon("plus"))), sideUi.strip, el("div", { class: "find" }, input), sideUi.list);
+    sideUi.settings = el("div", { class: "column" });
+    side.replaceChildren(sideUi.rail, sideUi.chats);
   }
   const at = { chat: "home", walkie: "home", info: "home", home: "home", friends: "friends", add: "friends", newgroup: "friends" }[view.name] || "settings";
   sideUi.rail.replaceChildren(...TABS().map(([name, label, pic, n]) => el("button", { "aria-current": at === name ? "page" : false, title: label, "aria-label": label, onclick: () => go(name) }, icon(pic), badge(n))),
-    el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, face(data.me, 34)));
+    el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 38)));
+  const column = at === "settings" ? sideUi.settings : sideUi.chats;
+  if (side.lastChild !== column) side.replaceChildren(sideUi.rail, column);
+  if (at === "settings") return column.replaceChildren(el("header", { class: "bar" }, el("h1", {}, "Settings")), el("div", { class: "list" }, settingsNav()));
+  sideUi.head.textContent = around().length ? "Here now" : "Chats";
+  sideUi.strip.replaceChildren(hereStrip() || "");
   const want = search.trim().toLowerCase(), found = data.convs.filter((c) => c.name.toLowerCase().includes(want));
   sideUi.list.replaceChildren(...(found.length ? found.map(chatRow) : [el("p", { class: "note none" }, want ? "No chat with that name." : "No chats yet.")]));
 }
@@ -315,8 +360,9 @@ const notices = () => [
 function homeScreen() {
   const empty = el("div", { class: "empty" }, el("h2", {}, `Hi ${data.me.name}`), el("p", { class: "note" }, "Add a friend to start chatting, calling and buzzing."), el("button", { class: "main", onclick: () => go("add") }, "Add a friend"));
   if (wide()) return show(el("div", { class: "welcome" }, ...notices().filter(Boolean), data.convs.length ? el("div", { class: "empty" }, el("img", { src: "icons/192.png", alt: "", class: "logo" }), el("p", { class: "note" }, "Pick a chat on the left.")) : empty));
-  page("Chats", { side: el("button", { class: "round", "aria-label": "Add a friend or group", onclick: () => go("add") }, icon("plus")), tab: "home" },
-    ...notices(), data.convs.length ? el("div", { class: "list" }, data.convs.map(chatRow)) : empty);
+  const running = (data.calls || []).find((c) => !c.ring && c.id !== Calls.call && !Calls.busy), chat = running && conv(running.group);
+  page(around().length ? "Here now" : "Chats", { side: el("button", { class: "round", "aria-label": "Add a friend or group", onclick: () => go("add") }, icon("plus")), tab: "home", above: hereStrip() },
+    chat && joinCard(running, chat), ...notices(), data.convs.length ? el("div", { class: "list" }, data.convs.map(chatRow)) : empty);
 }
 
 function friendsScreen() {
@@ -326,7 +372,7 @@ function friendsScreen() {
       el("button", { class: "plain", onclick: doing(async () => { await api("decline", { person: p.id }); render(); }) }, "Decline"),
       el("button", { class: "small", onclick: doing(async () => { const { show } = await api("accept", { person: p.id }); toast(`You and ${p.name} are friends`); go("chat", { id: show }); }) }, "Accept"))))),
     list.length ? el("div", { class: "list" }, list.map((c) => el("button", { class: "row", onclick: () => go("chat", { id: c.id }) },
-      row(face({ id: c.friend, name: c.name, avatar: c.avatar }, 46), c.name, c.muted ? "Muted" : c.people.find((p) => !p.me)?.reachable ? "Can be buzzed" : "Notifications are off")))) :
+      row(seen(personOf(c), 46), c.name, [statusWords(statusOf(c.friend), true), c.muted ? "muted" : !c.people.find((p) => !p.me)?.reachable && "can't be buzzed"].filter(Boolean).join(", ") || "Friend")))) :
       !data.requests.length && el("div", { class: "empty" }, el("p", {}, "No friends yet. Send someone your code, or type in theirs."), el("button", { class: "main", onclick: () => go("add") }, "Add a friend")),
     list.length > 0 && el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group"),
     data.sent.length > 0 && el("section", {}, el("h2", {}, "Waiting for an answer"), data.sent.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "Request sent",
@@ -405,11 +451,8 @@ function bubble(m, group) {
   }
   return li;
 }
-function openMenu(m, x, y) {
-  const item = (label, run, cls = "") => el("button", { role: "menuitem", class: cls, onclick: doing(async () => { closeMenu(); await run(); }) }, label);
-  const items = [m.message && item("Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }),
-    m.kind === "sticker" && !m.mine && !m.meta.pack && item("Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }),
-    m.mine && item("Delete for everyone", async () => { await api("unsend", { id: m.id }); chatUi?.update(); }, "stop")].filter(Boolean);
+function showMenu(x, y, list) {
+  const items = list.filter(Boolean).map(([label, run, cls = ""]) => el("button", { role: "menuitem", class: cls, onclick: doing(async () => { closeMenu(); await run(); }) }, label));
   if (!items.length) return;
   menu.replaceChildren(...items);
   menu.hidden = false;
@@ -418,6 +461,10 @@ function openMenu(m, x, y) {
   menu.style.top = `${y + h + 8 > innerHeight ? Math.max(8, y - h) : y}px`;
   items[0].focus({ preventScroll: true });
 }
+const openMenu = (m, x, y) => showMenu(x, y, [
+  m.message && ["Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }],
+  m.kind === "sticker" && !m.mine && !m.meta.pack && ["Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }],
+  m.mine && ["Delete for everyone", async () => { await api("unsend", { id: m.id }); chatUi?.update(); }, "stop"]]);
 const closeMenu = () => { menu.hidden = true; };
 addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(); });
 
@@ -426,7 +473,7 @@ function makeBubble(m, group) {
   if (m.kind === "call") {
     const live = (data.calls || []).find((c) => c.id === m.meta.call), missed = m.meta.ended && !m.meta.answered && !m.mine;
     return el("li", { class: `event call ${missed ? "hot" : ""}` }, icon(m.meta.video ? "video" : "phone"), group && !m.mine ? `${m.name}: ${callWords(m)}` : callWords(m), time,
-      live ? el("button", { class: "small", onclick: () => Calls.join(live) }, "Join") : missed && el("button", { class: "small", onclick: () => Calls.start(view.id, m.meta.video) }, "Call back"));
+      live ? live.id !== Calls.call && el("button", { class: "small", onclick: () => Calls.join(live) }, "Join") : missed && el("button", { class: "small", onclick: () => Calls.start(view.id, m.meta.video) }, "Call back"));
   }
   if (m.kind === "buzz" || m.kind === "notify") {
     const who = m.mine ? "You" : m.name, did = m.kind === "buzz" ? "buzzed" : "sent a quiet hello";
@@ -455,30 +502,34 @@ function chatScreen() {
   const c = conv(view.id);
   if (chatUi?.id === c.id && mainBox.contains(chatUi.list)) return chatUi.update();
 
-  const list = el("ol", { class: "msgs" }), scroller = el("div", { class: "scroll" }, list);
+  const list = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, typing));
   const input = el("textarea", { rows: 1, maxLength: 1000, placeholder: "Message", "aria-label": "Message" });
   input.value = drafts.get(c.id) || "";
-  const sendButton = el("button", { class: "round fill" });
+  const sendButton = el("button", { class: "talk" });
   const shown = new Map();
-  let shownName = "", more = true;
+  let shownName = "", older = true, chatBox = null;
   const title = el("button", { class: "who", onclick: () => go("info", { id: c.id }) });
   const near = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
   const bottom = () => { scroller.scrollTop = scroller.scrollHeight; };
 
   function update() {
     const now = conv(c.id), all = [...(threads.get(c.id)?.values() || [])].sort((a, b) => a.id - b.id), stick = near();
-    const key = JSON.stringify([now.name, now.avatar, now.people.length, now.muted]);
+    const key = JSON.stringify([now.name, now.avatar, now.people.length, now.muted, now.gone, typists(c.id), now.kind === "direct" && [statusOf(now.friend), statusWords(statusOf(now.friend), true)]]);
+    chatBox?.classList.toggle("gone", !!now.gone);
     if (key !== shownName) {
       shownName = key;
-      title.replaceChildren(face(now.kind === "direct" ? { id: now.friend, name: now.name, avatar: now.avatar } : now, 40),
-        el("span", {}, el("h1", {}, now.name), el("span", { class: "note" }, now.muted ? "Muted" : now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}` : wide() ? "Click for details" : "Tap for details")));
+      const s = now.kind === "direct" && statusOf(now.friend), busy = typingWords(now);
+      const near = now.people.filter((p) => !p.me && ["on", "call"].includes(statusOf(p.id)?.s)).length;
+      title.replaceChildren(seen(personOf(now), 42), el("span", {}, el("h1", {}, now.name), el("span", { class: `note ${busy || s?.s === "on" ? "good" : s?.s === "call" ? "busy" : ""}` },
+        now.gone ? "You can still read this chat" : busy || (now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}${near ? `, ${near} online` : ""}` : statusWords(s, true) || "Details") + (now.muted ? ", muted" : ""))));
+      typing.textContent = now.kind === "direct" ? (busy ? `${now.name} is typing...` : "") : busy;
     }
     let day = "", at = 0;
     const want = [];
     for (const m of all) {
       const d = new Date(m.at).toDateString();
       if (d !== day) { day = d; want.push(["d" + d, () => el("li", { class: "day" }, d === new Date().toDateString() ? "Today" : new Date(m.at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))]); }
-      const live = m.kind === "call" && (data.calls || []).some((x) => x.id === m.meta.call);
+      const live = m.kind === "call" && (data.calls || []).some((x) => x.id === m.meta.call) && (m.meta.call === Calls.call ? "mine" : "live");
       want.push([m.kind === "call" ? `${m.id}/${live}/${!!m.meta.ended}` : m.id, () => bubble(m, c.kind === "group"), m]);
     }
     if (!want.length && threads.has(c.id)) want.push(["empty", () => el("li", { class: "event" }, c.kind === "group" && now.people.length < 2 ? "Nobody else is here yet. Tap the name to invite people." : "No messages yet.")]);
@@ -501,7 +552,8 @@ function chatScreen() {
   async function sendPhoto(f) { toast("Sending photo"); await send({ kind: "photo", media: await upload(await Media.shrink(f)) }); }
   function buttons() {
     const text = input.value.trim();
-    sendButton.replaceChildren(icon(text ? "send" : "mic"));
+    sendButton.replaceChildren(icon(text ? "send" : "mic"), el("span", {}, text ? "Send" : "Hold to talk"));
+    sendButton.classList.toggle("ready", !!text);
     sendButton.setAttribute("aria-label", text ? "Send" : "Hold to talk");
     input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
     drafts.set(c.id, input.value);
@@ -523,37 +575,37 @@ function chatScreen() {
     input.value = ""; buttons();
   });
 
-  input.addEventListener("input", buttons);
+  let told = 0;
+  input.addEventListener("input", () => { buttons(); if (input.value.trim() && Date.now() - told > 3500) { told = Date.now(); api("typing", { group: c.id }).catch(() => {}); } });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !isIPhone && !isAndroid) { e.preventDefault(); sendText(); } });
   // One button, two jobs: tap to send text, or hold to talk when there is none.
   holdToTalk(sendButton, () => !input.value.trim(), (clip) => sendClip(c.id, clip), sendText);
   scroller.addEventListener("scroll", async () => {
-    if (scroller.scrollTop > 60 || !more || !threads.get(c.id)?.size) return;
-    more = false;
+    if (scroller.scrollTop > 60 || !older || !threads.get(c.id)?.size) return;
+    older = false;
     const before = Math.min(...threads.get(c.id).keys()), tall = scroller.scrollHeight;
-    try { const { messages } = await api("state", { open: c.id, before }); more = messages.length === 40; update(); scroller.scrollTop += scroller.scrollHeight - tall; } catch { more = true; }
+    try { const { messages } = await api("state", { open: c.id, before }); older = messages.length === 40; update(); scroller.scrollTop += scroller.scrollHeight - tall; } catch { older = true; }
   });
 
   const tool = (name, label, run) => el("button", { class: "round", "aria-label": label, title: label, onclick: doing(run) }, icon(name));
   const call = (video) => async () => { if (conv(c.id).people.length < 2) { go("info", { id: c.id }); throw new Error("Invite someone first."); } Calls.start(c.id, video); };
-  const actions = el("div", { class: "actions" },
-    el("button", { class: "fill", title: "Make their phone vibrate", onclick: ring("buzz") }, icon("buzz"), "Buzz"),
-    el("button", { title: "Send a quiet notification", onclick: ring("notify") }, icon("bell"), "Notify"),
-    el("button", { title: "Walkie-talkie", onclick: () => go("walkie", { id: c.id }) }, icon("mic"), "Walkie"));
-  show(el("div", { class: "chat" },
-    el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title, wide() && actions,
-      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true))),
-    !wide() && actions,
+  const more = el("button", { class: "round", "aria-label": "More", title: "More", onclick: (e) => { const at = e.currentTarget.getBoundingClientRect();
+    showMenu(at.right - 200, at.bottom + 6, [["Notify quietly", () => ring("notify")(e)], ["Buzz 3 times", () => ring("buzz", true)(e)], ["Walkie-talkie", () => go("walkie", { id: c.id })], ["Details", () => go("info", { id: c.id })]]); } }, icon("more"));
+  const photo = tool("photo", "Send a photo or screenshot", async () => { const f = await Media.pick(); if (f) await sendPhoto(f); });
+  const sticker = tool("sticker", "Stickers", async () => stickerSheet((s) => send({ kind: "sticker", ...s })));
+  const buzz = el("button", { class: "round fill", "aria-label": "Buzz", title: "Buzz: make their phone vibrate", onclick: ring("buzz") }, icon("buzz"));
+  chatBox = el("div", { class: "chat" },
+    el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
+      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), more),
     scroller,
-    el("div", { class: "write" },
-      el("button", { class: "round", "aria-label": "Send a photo or screenshot", title: "Send a photo or screenshot", onclick: doing(async () => { const f = await Media.pick(); if (f) await sendPhoto(f); }) }, icon("photo")),
-      el("button", { class: "round", "aria-label": "Stickers", title: "Stickers", onclick: () => stickerSheet((s) => send({ kind: "sticker", ...s })) }, icon("sticker")),
-      input, sendButton)));
+    el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
+    el("p", { class: "ended" }, "This person deleted their account. You can't message, buzz or call them."));
+  show(chatBox);
   // Paste a screenshot, or drop a picture on the chat.
   input.addEventListener("paste", (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); sendPhoto(f).catch((x) => toast(x.message)); } });
   scroller.addEventListener("dragover", (e) => e.preventDefault());
   scroller.addEventListener("drop", (e) => { e.preventDefault(); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) sendPhoto(f).catch((x) => toast(x.message)); });
-  if (wide()) input.focus();
+  if (wide() && !c.gone) input.focus();
   chatUi = { id: c.id, list, update };
   buttons(); update(); bottom();
   refresh();
@@ -636,17 +688,18 @@ function infoScreen() {
   const redo = (action, fields) => async () => { await api(action, fields); conv(c.id) ? render() : go("home"); };
   const addable = group ? friends().filter((f) => !c.people.some((p) => p.id === f.friend)) : [];
   page(group ? c.name : "Friend", { back: () => go("chat", { id: c.id }) },
-    !group && el("div", { class: "person" }, face({ id: c.friend, name: c.name, avatar: c.avatar }, 112), el("h2", {}, c.name)),
+    !group && el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name), !c.gone && el("p", { class: "note" }, statusWords(statusOf(c.friend), true))),
+    !c.gone && el("section", { class: "list" }, el("button", { class: "wide", onclick: () => go("walkie", { id: c.id }) }, "Open the walkie-talkie")),
     group && el("section", { class: "mycode" }, el("p", {}, "Group code"), el("p", { class: "code" }, prettyGroup(c.code)),
       el("button", { class: "main", onclick: doing(() => share(`Join "${c.name}" on Roger. Code: ${prettyGroup(c.code)}`, `${here()}?join=${c.code}`)) }, "Send invite")),
-    group && el("section", {}, el("h2", {}, c.people.length === 1 ? "1 person" : `${c.people.length} people`), c.people.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name + (p.me ? " (you)" : ""), p.reachable ? "" : "Not receiving buzzes",
+    group && el("section", {}, el("h2", {}, c.people.length === 1 ? "1 person" : `${c.people.length} people`), c.people.map((p) => el("div", { class: "row" }, row(seen(p, 46), p.name + (p.me ? " (you)" : ""), [!p.me && statusWords(statusOf(p.id), true), !p.reachable && "not receiving buzzes"].filter(Boolean).join(", "),
       !p.me && el("button", { class: "plain", onclick: () => personSheet(p, c) }, "More"))))),
     addable.length > 0 && el("section", {}, el("h2", {}, "Add a friend"), addable.map((f) => el("div", { class: "row" }, row(face({ id: f.friend, name: f.name, avatar: f.avatar }, 46), f.name, "",
       el("button", { class: "small", onclick: doing(redo("add", { group: c.id, person: f.friend })) }, "Add"))))),
     el("section", { class: "list" },
-      el("button", { class: "wide", onclick: doing(redo("mute", { group: c.id, muted: !c.muted })) }, c.muted ? "Unmute" : "Mute"),
-      !group && el("button", { class: "wide stop", onclick: sure(`Tap again to block ${c.name}`, redo("block", { person: other?.id })) }, `Block ${c.name}`),
-      el("button", { class: "wide stop", onclick: sure(group ? "Tap again to leave" : "Tap again. The chat is deleted for both of you", redo("leave", { group: c.id })) }, group ? "Leave group" : "Remove friend")));
+      !c.gone && el("button", { class: "wide", onclick: doing(redo("mute", { group: c.id, muted: !c.muted })) }, c.muted ? "Unmute" : "Mute"),
+      !group && !c.gone && el("button", { class: "wide stop", onclick: sure(`Tap again to block ${c.name}`, redo("block", { person: other?.id })) }, `Block ${c.name}`),
+      el("button", { class: "wide stop", onclick: sure(group ? "Tap again to leave" : c.gone ? "Tap again to delete" : "Tap again. The chat is deleted for both of you", redo("leave", { group: c.id })) }, group ? "Leave group" : c.gone ? "Delete this chat" : "Remove friend")));
 }
 function personSheet(p, c) {
   const act = (action, fields) => async () => { await api(action, fields); sheet.close(); render(); };
@@ -736,64 +789,173 @@ function makerScreen() {
 }
 
 // ---------- settings ----------
+const line = (title, note, control) => el("div", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)), control);
+const pickList = (label, options, now, run) => el("select", { "aria-label": label, onchange: (e) => run(e.target.value) }, Object.entries(options).map(([k, name]) => el("option", { value: k, selected: k === now }, name)));
+const PARTS = {
+  look: ["Look", "palette", () => (pictureOf() === "own" ? "My picture" : PICTURES[pictureOf()].name)],
+  notify: ["Notifications", "bell", () => (canPush && !data.me.subscribed ? "Off on this device" : data.me.push_buzz && data.me.push_msgs ? "All on" : "Some off")],
+  quiet: ["Quiet hours", "moon", () => (data.me.quiet_on ? `${hhmm(data.me.quiet_from)} to ${hhmm(data.me.quiet_to)}` : "Off")],
+  sounds: ["Sounds", "sound", () => { const s = store.get("sound") ?? "radio"; return s ? Sounds.list[s]?.[0] || "Radio" : "None"; }],
+  devices: ["Devices", "laptop", () => (host ? "This computer" : "Phone and computer")],
+  privacy: ["Privacy and account", "lock", () => (data.me.show_online ? "Friends see when you're here" : "Your status is hidden")],
+  updates: ["Updates", "refresh", () => (update ? "A new version is ready" : "Newest version")],
+};
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const partNow = () => view.name === "settings" ? view.part || (wide() ? "look" : "") : { computer: "devices", delete: "privacy", profile: "profile" }[view.name];
+function settingsNav() {
+  const now = partNow(), item = (part, left, title, note, open, hot) => el("button", { class: "row nav", "aria-current": now === part ? "true" : false, onclick: open },
+    left, el("span", { class: "grow" }, el("span", { class: "title" }, title), el("span", { class: "note" }, note)), hot && badge(1), !wide() && icon("next"));
+  return [item("profile", seen(data.me, 44), data.me.name, "Name, picture and friend code", () => go("profile")),
+    ...Object.entries(PARTS).map(([part, [title, pic, note]]) => item(part, icon(pic), title, note(), () => go("settings", { part }), part === "updates" && update))];
+}
 function settingsScreen() {
-  const me = data.me;
-  const flip = (key, title, note) => el("label", { class: "row" }, row(null, title, note, el("input", { type: "checkbox", class: "switch", checked: me[key], onchange: async (e) => {
+  const part = partNow();
+  if (!part) return page("Settings", { tab: "settings" }, el("div", { class: "list" }, settingsNav()));
+  const back = wide() ? undefined : () => go("settings");
+  page(PARTS[part][0], { back }, ...PART[part]().flat(3).filter(Boolean));
+}
+const flip = (key, title, note) => el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)),
+  el("input", { type: "checkbox", class: "switch", checked: data.me[key], onchange: async (e) => {
     try { await api("settings", { [key]: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     render();
-  } })));
-  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const time = (key, label) => el("label", {}, label, el("input", { type: "time", value: hhmm(me[key]), onchange: async (e) => {
-    const [h, m] = e.target.value.split(":").map(Number);
-    if (Number.isNaN(h)) return;
-    try { await api("settings", { [key]: h * 60 + m }); toast("Saved"); } catch (err) { toast(err.message); }
   } }));
-  const swatches = el("div", { class: "swatches" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { "aria-pressed": String((store.get("accent") || "Sun") === name), onclick: () => { store.set("accent", name); look(); render(); } }, el("i", { style: `background:${c}` }), name)));
-  const fonts = choices(Object.fromEntries(Object.keys(FONTS).map((f) => [f, f])), store.get("font") || "System", (f) => { store.set("font", f); look(); });
-  [...fonts.children].forEach((b) => { b.style.fontFamily = FONTS[b.textContent]; });
-  page("Settings", { tab: "settings" },
-    el("div", { class: "row me" }, face(me, 68), el("span", { class: "grow" }, el("span", { class: "title" }, me.name), el("span", { class: "note" }, prettyFriend(me.code))), el("button", { class: "small", onclick: () => go("profile") }, "Edit")),
-    installPrompt && el("button", { class: "main", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, isAndroid ? "Install Roger on this phone" : "Install Roger on this computer"),
-    el("section", {}, el("h2", {}, "Look"), choices({ auto: "Auto", light: "Light", dark: "Dark", black: "Black" }, store.get("mode") || "auto", (m) => { store.set("mode", m); look(); }),
-      el("h3", {}, "Colour"), swatches, el("h3", {}, "Font"), fonts,
-      el("h3", {}, "Buttons"), choices(BUTTONS, store.get("buttons") || "apple", (b) => { store.set("buttons", b); look(); })),
-    el("section", {}, el("h2", {}, "Notifications"),
-      canPush && !me.subscribed && el("button", { class: "main", onclick: doing(turnOnPush) }, "Turn on notifications"),
-      flip("push_buzz", "Buzzes", ""), flip("push_msgs", "Messages", "Chat, voice, photos and stickers"),
-      flip("quiet_on", "Quiet hours", "Nothing rings. Messages still arrive."),
-      me.quiet_on && el("div", { class: "two times" }, time("quiet_from", "From"), time("quiet_to", "To")),
-      me.quiet_on && flip("quiet_urgent", "Let urgent buzzes through", ""),
-      me.subscribed && el("button", { class: "wide", onclick: doing(async () => { await api("test"); toast("Test sent"); }) }, isIPhone || isAndroid ? "Test my phone" : "Test this computer")),
-    el("section", {}, el("h2", {}, "Buzz sound"), el("p", { class: "note" }, "Plays while Roger is open. When it's closed, your phone uses its own sound."),
-      choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, store.get("sound") ?? "radio", (s) => { store.set("sound", s); Sounds.play(s); }),
-      el("label", { class: "row" }, row(null, "Play voice clips straight away", "In the chat you have open", el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") })))),
-    !host && el("button", { class: "wide", onclick: () => go("computer") }, "Use on a computer"),
-    host && el("button", { class: "wide stop", onclick: sure("Tap again to sign out here", async () => { store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out on this computer"),
-    data.blocked.length > 0 && el("section", {}, el("h2", {}, "Blocked people"), data.blocked.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "", el("button", { class: "plain", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))))));
-}
+
+const PART = {
+  look() {
+    const dark = isDark(), now = pictureOf(), change = (k, v) => { store.set(k, v); look(); render(); };
+    const tile = (p, name, url) => el("button", { class: "tile-pic", "aria-pressed": String(now === p), onclick: () => change("picture", p) },
+      el("span", { class: `view ${p === "plain" ? "flat" : ""}`, style: url ? `background-image:url("${url}")` : "" }, el("i", {}), el("i", {})), el("span", { class: "name" }, name, now === p && icon("check")));
+    const choose = doing(async () => {
+      const f = await Media.pick();
+      if (!f) return;
+      const small = await Media.shrink(f), url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("That picture couldn't be opened.")); r.readAsDataURL(small); });
+      store.set("own", url);
+      if (store.get("own") !== url) throw new Error("That picture is too big to keep. Try a smaller one.");
+      change("picture", "own");
+    });
+    return [
+      el("div", { class: "pictures" }, Object.entries(PICTURES).map(([p, d]) => tile(p, d.name, pictureUrl(p, dark))),
+        store.get("own") ? tile("own", "My picture", store.get("own")) : el("button", { class: "tile-pic", onclick: choose }, el("span", { class: "view add" }, icon("plus")), el("span", { class: "name" }, "My picture"))),
+      line("Light or dark", "", choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") === "black" ? "dark" : store.get("mode") || "auto", (m) => change("mode", m))),
+      line("Colour", "Buttons and your messages", el("div", { class: "dots" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { title: name, "aria-label": name, "aria-pressed": String((ACCENTS[store.get("accent")] ? store.get("accent") : "Amber") === name), style: `--c:${c}`, onclick: () => change("accent", name) })))),
+      now !== "plain" && line("Glass", "Clear shows more of the picture", el("div", { class: "slide" }, el("span", { class: "note" }, "Clear"), el("input", { type: "range", min: "0", max: "100", step: "5", value: String(glassOf()), "aria-label": "Glass", oninput: (e) => { store.set("glass", e.target.value); look(); } }), el("span", { class: "note" }, "Solid"))),
+      line("Buttons", "", choices(BUTTONS, store.get("buttons") || "apple", (b) => { store.set("buttons", b); look(); })),
+      line("Font", "", pickList("Font", Object.fromEntries(Object.keys(FONTS).map((f) => [f, f])), FONTS[store.get("font")] ? store.get("font") : "Figtree", (f) => { store.set("font", f); look(); })),
+      line("Text size", "", choices({ small: "Small", normal: "Normal", large: "Large" }, store.get("size") || "normal", (s) => { store.set("size", s); look(); })),
+      store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: choose }, "Change")),
+    ];
+  },
+  notify: () => [
+    canPush && !data.me.subscribed && el("button", { class: "main", onclick: doing(turnOnPush) }, "Turn on notifications"),
+    flip("push_buzz", "Buzzes", "Your phone vibrates"), flip("push_msgs", "Messages", "Chat, voice, photos and stickers"),
+    data.me.subscribed && line("Try it", "Sends a buzz to your phone", el("button", { class: "small soft", onclick: doing(async () => { await api("test"); toast("Test sent"); }) }, "Test")),
+  ],
+  quiet() {
+    const time = (key, label) => line(label, "", el("input", { type: "time", "aria-label": label, value: hhmm(data.me[key]), onchange: async (e) => {
+      const [h, m] = e.target.value.split(":").map(Number);
+      if (Number.isNaN(h)) return;
+      try { await api("settings", { [key]: h * 60 + m }); toast("Saved"); paintSide(); } catch (err) { toast(err.message); }
+    } }));
+    return [flip("quiet_on", "Quiet hours", "Nothing rings. Messages still arrive."), data.me.quiet_on && [time("quiet_from", "From"), time("quiet_to", "To"), flip("quiet_urgent", "Let urgent buzzes through", "")]];
+  },
+  sounds: () => [
+    el("h2", {}, "Buzz sound"), el("p", { class: "note" }, host ? "Plays when a friend buzzes you." : "Plays while Roger is open. When it's closed, your phone uses its own sound."),
+    choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, store.get("sound") ?? "radio", (s) => { store.set("sound", s); Sounds.play(s); paintSide(); }),
+    el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Play voice clips straight away"), el("span", { class: "note" }, "In the chat you have open")),
+      el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") })),
+  ],
+  devices: () => [
+    installPrompt && line(isAndroid ? "Install Roger" : "Install Roger on this computer", "", el("button", { class: "small", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, "Install")),
+    !host && line("Use on a computer", "The same friends and chats in Roger for Windows", el("button", { class: "small", onclick: () => go("computer") }, "Get a code")),
+    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
+    host && el("p", { class: "note" }, "If you only use Roger here, signing out loses your account. Connect your phone first."),
+  ],
+  privacy: () => [
+    flip("show_online", "Show when I'm here", "Friends see online, in a call, or when you were last here"),
+    el("h2", {}, "Blocked people"),
+    data.blocked.length ? data.blocked.map((p) => el("div", { class: "line" }, face(p, 40), el("span", { class: "grow title" }, p.name), el("button", { class: "small soft", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))) : el("p", { class: "note" }, "Nobody. To block someone, open your chat with them and choose More, then Details."),
+    el("h2", {}, "Account"), line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account")),
+  ],
+  updates() {
+    const p = update?.program, note = el("span", { class: "note" }, p ? `Roger ${p.version} is ready.` : update ? "A newer version is ready." : "");
+    return [el("div", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, host ? `Roger for Windows ${window.ROGER_WINDOWS || "1.0.0"}` : "Roger"), note),
+      update ? el("button", { class: "small", onclick: doing(installUpdate) }, p && !(p.setup && window.ROGER_WINDOWS) ? "Open the download page" : "Update now")
+        : el("button", { class: "small soft", onclick: doing(async () => {
+          let found;
+          try { found = await checkUpdate(); } catch { throw new Error("Can't check right now. Check your internet connection."); }
+          if (!found) note.textContent = "You have the newest version.";
+        }) }, "Check for updates"))];
+  },
+};
 
 function profileScreen() {
   const name = el("input", { type: "text", id: "myname", maxLength: 24, required: true }), area = el("div", { class: "area" }), save = el("button", { class: "main", hidden: true }, "Use this picture");
   name.value = data.me.name;
   const pic = cropArea(area, { circle: "Circle" }, () => { save.hidden = false; });
-  save.addEventListener("click", doing(async () => { await api("settings", { avatar: await upload(await pic.result()) }); toast("Picture saved"); go("settings"); }));
-  page("Your profile", { back: () => go("settings") },
-    el("div", { class: "person" }, face(data.me, 112)), pic.buttons, el("p", { class: "note" }, "A GIF gives you a moving picture."), area, save,
+  save.addEventListener("click", doing(async () => { await api("settings", { avatar: await upload(await pic.result()) }); toast("Picture saved"); render(); }));
+  page("Your profile", { back: wide() ? undefined : () => go("settings") },
+    el("div", { class: "person" }, face(data.me, 112), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "Your friend code")), pic.buttons, el("p", { class: "note" }, "A GIF gives you a moving picture."), area, save,
     data.me.avatar && el("button", { class: "plain", onclick: doing(async () => { await api("settings", { avatar: null }); render(); }) }, "Remove picture"),
-    el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); go("settings"); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")));
+    el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); render(); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")));
 }
 
 function computerScreen() {
   const box = el("div", { class: "body-part" });
-  page("Use on a computer", { back: () => go("settings") }, box);
+  page("Use on a computer", { back: () => go("settings", { part: "devices" }) }, box);
   const show = async () => {
     const { link, computers } = await api("link_code");
     box.replaceChildren(el("section", { class: "mycode" }, el("p", {}, "Type this in Roger for Windows"), el("p", { class: "code" }, link.slice(0, 5) + "-" + link.slice(5)), el("p", { class: "note" }, "Works once, for 10 minutes.")),
       el("p", { class: "note" }, "On the computer, open Roger and choose \"I already use Roger on my phone\". Both will then show the same friends and chats."),
       el("p", { class: "note" }, "Don't send this code to anyone. It gives full access to your account."),
-      computers > 0 && el("button", { class: "wide stop", onclick: sure("Tap again to disconnect", async () => { await api("unlink"); toast("Disconnected"); go("settings"); }) }, computers === 1 ? "Disconnect 1 computer" : `Disconnect ${computers} computers`));
+      computers > 0 && el("button", { class: "wide stop", onclick: sure("Tap again to disconnect", async () => { await api("unlink"); toast("Disconnected"); go("settings", { part: "devices" }); }) }, computers === 1 ? "Disconnect 1 computer" : `Disconnect ${computers} computers`));
   };
   show().catch((e) => toast(e.message));
+}
+
+// ---------- updates ----------
+const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number), i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i]; };
+// The screens come from the web, so they update by loading again. The Windows program has its own setup file.
+async function checkUpdate() {
+  const v = await (await fetch("version.json", { cache: "no-store" })).json();
+  const had = !!update;
+  update = host && newer(v.windows.version, window.ROGER_WINDOWS || "1.0.0") ? { program: v.windows } : v.screens > SCREENS ? {} : null;
+  if (!!update !== had && data) { if (view.part === "updates" || redrawable()) render(); else paintSide(); }
+  return update;
+}
+async function installUpdate() {
+  if (Calls.busy) throw new Error("Finish your call first.");
+  const p = update.program;
+  if (!p) {
+    // Browsers keep files for a while, so ask for each one again before reloading.
+    const files = [location.pathname, "sw.js", ...[...document.scripts].map((s) => s.src), ...[...document.querySelectorAll("link[rel=stylesheet]")].map((l) => l.href)];
+    await Promise.all(files.map((f) => fetch(f, { cache: "reload" })));
+    return location.reload();
+  }
+  // Version 1.0.0 can't install updates by itself, so the download page opens in the browser.
+  if (!p.setup || !window.ROGER_WINDOWS) { window.open(p.page); return; }
+  host.postMessage({ type: "update", url: p.setup, sha256: p.sha256 });
+  toast("Downloading. Roger will close and open again.");
+}
+// ---------- deleting the account ----------
+function deleteScreen() {
+  const erase = async () => {
+    if (Calls.busy) throw new Error("Finish your call first.");
+    await api("delete_account", { sure: true });
+    try { await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription().then((s) => s?.unsubscribe()); } catch { /* the server has already forgotten this phone */ }
+    ["token", "tz", "invite"].forEach((k) => store.set(k, null));
+    data = null; threads.clear(); drafts.clear(); urls.clear(); view = { name: "home" };
+    saidHere = false; render(); toast("Your account is deleted");
+  };
+  page("Delete account", { back: () => go("settings", { part: "privacy" }) },
+    el("h2", {}, "This can't be undone"),
+    el("ul", { class: "facts" },
+      el("li", {}, "Your name, picture, friend code, friends and stickers are deleted."),
+      el("li", {}, "You leave all your groups, and every connected computer and phone is signed out."),
+      el("li", {}, "Friends keep the chats you had, under the name \"Deleted account\". They can't message, buzz or call you."),
+      el("li", {}, "If you come back, you start as a new person.")),
+    el("p", { class: "note" }, "Want a chat gone for your friend as well? Remove that friend first."),
+    el("button", { class: "wide stop solid", onclick: sure("Tap again to delete for good", erase) }, "Delete my account"),
+    el("button", { class: "wide", onclick: () => go("settings", { part: "privacy" }) }, "Keep my account"));
 }
 
 // ---------- which screen ----------
@@ -807,7 +969,7 @@ function render() {
   if (view.name !== "chat") chatUi = null;
   paintSide();
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen,
-    maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen })[view.name]();
+    maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
   const unread = unreadAll();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
 }
@@ -821,7 +983,7 @@ async function refresh(evenHidden = false) {
   if (refreshing) { again = true; return; }
   refreshing = true;
   try {
-    const before = JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me]), open = view.name === "chat" && !document.hidden ? view.id : undefined;
+    const key = () => JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me, data?.presence, data?.typing, data?.calls]), before = key(), open = view.name === "chat" && !document.hidden ? view.id : undefined;
     const known = open && new Set(threads.get(open)?.keys());
     const first = open && !threads.has(open);
     await api("state", { open });
@@ -830,7 +992,7 @@ async function refresh(evenHidden = false) {
       chatUi?.update();
       arrived(fresh);
     }
-    if (JSON.stringify([data.convs, data.requests, data.sent, data.me]) !== before) { if (redrawable()) render(); else if (data) paintSide(); }
+    if (key() !== before) { if (redrawable()) render(); else if (data) paintSide(); }
   } catch (e) {
     if (!data && store.get("token")) setup(logo(), el("h1", {}, "Can't connect"), el("p", {}, e.message), el("button", { class: "main", onclick: doing(start) }, "Try again"));
   } finally {
@@ -859,33 +1021,42 @@ async function start() {
 }
 
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; if (!store.get("token") || view.name === "settings") render(); });
-document.addEventListener("visibilitychange", refresh);
-let ticks = 0;
-setInterval(() => { if (view.name === "chat" || ++ticks % 3 === 0) refresh(); }, 8000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) sayAway(); else { lastInput = Date.now(); again = false; refresh(); hearNow(); } });
+const lookForUpdate = () => checkUpdate().catch(() => {});
+lookForUpdate(); setInterval(lookForUpdate, 6 * 3600e3);
+setInterval(refresh, 30000); // in case a waiting question was lost
 // Keeps the message box above the on-screen keyboard.
 const fit = () => { document.documentElement.style.setProperty("--screen", `${window.visualViewport.height}px`); scrollTo(0, 0); };
 if (window.visualViewport) { visualViewport.addEventListener("resize", fit); fit(); }
 
-// ---------- Windows app ----------
+// ---------- hearing about news ----------
+// Keeps one question open to the server, which answers as soon as something changes.
+// The Windows app does this in the background too; elsewhere push messages take over when Roger is closed.
+let hearNow = () => {};
 async function listen() {
-  let since = null, requests = 0, token = "";
+  let since = null, requests = 0, token = "", pulse;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   while (true) {
-    if (!store.get("token")) { await pause(1500); continue; }
-    if (token !== store.get("token")) { token = store.get("token"); since = null; }
+    if (!store.get("token") || (!host && document.hidden)) { await pause(500); continue; }
+    if (token !== store.get("token")) { token = store.get("token"); since = null; pulse = undefined; }
+    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 45000);
+    hearNow = () => stop.abort();
     try {
-      const out = await api("wait", { since, requests });
+      const out = await api("wait", { since, requests, ...(document.hidden ? {} : { pulse }) }, stop.signal);
       if (token !== store.get("token")) continue;
       const first = since === null, asked = !first && out.requests > requests;
-      const changed = !first && (out.latest > since || out.requests !== requests);
-      since = Math.max(since ?? 0, out.latest); requests = out.requests;
-      if (asked && out.asker) tell({ kind: "friend", from: out.asker });
-      for (const d of out.news) {
-        if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(store.get("sound") ?? "radio"), i * 900);
-        if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) tell(d);
-      }
+      const changed = !first && (out.latest > since || out.requests !== requests || out.pulse !== pulse);
+      since = Math.max(since ?? 0, out.latest); requests = out.requests; pulse = out.pulse;
+      if (host) {
+        if (asked && out.asker) tell({ kind: "friend", from: out.asker });
+        for (const d of out.news) {
+          if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(store.get("sound") ?? "radio"), i * 900);
+          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) tell(d);
+        }
+      } else if (!data?.me.subscribed && out.news.some((d) => d.kind === "buzz")) Sounds.play(store.get("sound") ?? "radio"); // no push here, so make the sound ourselves
       if (changed || first) refresh(out.news.some((d) => d.kind === "call"));
-    } catch { await pause(8000); }
+    } catch { await pause(document.hidden || stop.signal.aborted ? 300 : 5000); }
+    clearTimeout(limit);
   }
 }
 function tell(d) {
@@ -894,11 +1065,12 @@ function tell(d) {
 }
 if (host) {
   host.addEventListener("message", async ({ data: d }) => {
-    if (d.friends) go("friends");
+    if (d.update === "failed") toast("The update didn't work. Try again later.");
+    else if (d.friends) go("friends");
     else if (d.show && data) { await refresh(); if (conv(d.show)) go("chat", { id: d.show }); }
   });
-  listen();
 }
+listen();
 
 if (canPush) {
   navigator.serviceWorker.register("sw.js");
@@ -921,4 +1093,3 @@ addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && sideUi) { e.preventDefault(); sideUi.input.focus(); }
   if (e.key === "Escape" && !menu.hidden) closeMenu();
 });
-look();

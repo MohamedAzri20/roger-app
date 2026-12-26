@@ -83,7 +83,7 @@ const Calls = (() => {
   async function open(group, video, call) {
     if (s) return toast("You're already in a call.");
     stopRinging();
-    const me = s = { group, video, call, peer: crypto.randomUUID(), people: new Map(), micOn: true, front: true, ice: [], after: 0, seen: "", started: Date.now(), note: "Connecting", self: { stream: new MediaStream(), me: true, name: "You", id: data.me.id } };
+    const me = s = { group, video, call, quietJoin: !!call, peer: crypto.randomUUID(), people: new Map(), micOn: true, front: true, ice: [], after: 0, seen: "", started: Date.now(), note: "Connecting", self: { stream: new MediaStream(), me: true, name: "You", id: data.me.id } };
     build();
     try {
       s.mic = await getMic();
@@ -123,6 +123,7 @@ const Calls = (() => {
           if (p) await hear(p, m.data).catch((e) => console.warn(e.message));
         }
         if (me.met) { clearInterval(me.dial); me.note = ""; }
+        me.declined = out.declined;
         const c = conv(me.group);
         if (!me.people.size) {
           if (me.met) return end("Call ended");
@@ -145,12 +146,12 @@ const Calls = (() => {
   function end(why) {
     if (!s) return;
     const me = s; s = null;
-    clearInterval(me.dial); clearInterval(me.clock);
+    clearInterval(me.dial); clearInterval(me.clock); clearInterval(me.ears);
     me.people.forEach((p) => p.pc.close());
     stopTracks(me); me.awake?.release().catch(() => {});
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     layer.hidden = true; layer.replaceChildren();
-    document.body.classList.remove("in-call");
+    document.body.classList.remove("in-call"); if (data) paintTop();
     if (me.call) { hushed.add(me.call); api("call_leave", { call: me.call, peer: me.peer }).catch(() => {}).then(() => refresh()); }
     if (why) toast(why);
     Sounds.hangup();
@@ -173,6 +174,42 @@ const Calls = (() => {
     s.screen = track; sendPicture(); tellState();
   }
 
+  // ---- who is talking ----
+  // The browser measures how loud each voice is as it arrives.
+  function listenForVoices() {
+    if (!s) return;
+    let loud = null, most = 0.02;
+    for (const p of s.people.values()) {
+      const r = p.pc.getReceivers().find((x) => x.track?.kind === "audio"), level = r?.getSynchronizationSources?.()[0]?.audioLevel || 0;
+      if (level > 0.02 && p.state?.mic) p.spoke = Date.now();
+      p.talking = Date.now() - (p.spoke || 0) < 900;
+      if (p.talking && level > most) { most = level; loud = p; }
+    }
+    if (loud && loud !== s.speaker && Date.now() - (s.turned || 0) > 1800) { s.speaker = loud; s.turned = Date.now(); paint(); } else paintVoices();
+  }
+  function paintVoices() {
+    for (const p of s.people.values()) p.tile.classList.toggle("talking", !!p.talking);
+    const now = [...s.people.values()].filter((p) => p.talking);
+    ui.who.textContent = now.length === 1 ? `${now[0].name} is talking` : now.length ? "Several people are talking" : ui.name;
+    paintPeople();
+  }
+  // In the call, and not in it: what each person is doing.
+  function paintPeople() {
+    const c = conv(s.group), inside = [...s.people.values()], ids = new Set(inside.map((p) => p.id)), calling = Date.now() - s.started < 45000;
+    const row = (who, words, tone, extra) => el("li", {}, extra === undefined ? face(who, 38) : seen(who, 38), el("span", { class: "grow" }, el("b", {}, who.id === data.me.id ? "You" : who.name), el("span", { class: `note ${tone}` }, words)), extra);
+    const out = (c?.people || []).filter((p) => !p.me && !ids.has(p.id)).map((p) => {
+      const st = statusOf(p.id), no = s.declined?.includes(p.name), friend = data.convs.find((x) => x.kind === "direct" && x.friend === p.id);
+      return row(p, no ? "Can't talk now" : calling && !s.quietJoin ? "Ringing" : statusWords(st) || "Not in the call", !no && calling && !s.quietJoin ? "good" : st?.s === "call" ? "busy" : "",
+        !!friend && el("button", { class: "small soft", onclick: doing(async () => { const { reached } = await api("send", { group: friend.id, kind: "buzz", message: `Join the call${c.kind === "group" ? ` in ${c.name}` : ""}` }); toast(reached ? `${p.name}'s phone buzzed` : `${p.name}'s phone didn't ring`); }) }, "Buzz"));
+    });
+    const list = [...inside.map((p) => row(personIn(p), p.pc.connectionState !== "connected" ? (p.ok ? "Reconnecting" : "Connecting") : p.talking ? "Talking" : p.state?.screen ? "Sharing the screen" : p.state?.mic ? "Listening" : "Muted", p.talking ? "good" : "")),
+      row({ ...data.me, name: data.me.name }, s.micOn ? "Microphone on" : "Muted", "")];
+    const key = JSON.stringify([list, out].map((x) => x.map((n) => n.textContent)));
+    if (key === ui.peopleKey) return;
+    ui.peopleKey = key;
+    ui.people.replaceChildren(el("h3", {}, "Who is here"), el("ul", {}, list), ...(out.length ? [el("h3", {}, "Not here"), el("ul", {}, out)] : []));
+  }
+
   // ---- what you see ----
   function tile(p, self) {
     const video = el("video", { autoplay: true, playsInline: true, muted: self }), name = el("span", { class: "tag" });
@@ -186,6 +223,7 @@ const Calls = (() => {
       box.classList.toggle("mirror", self && s.front && !st.screen);
       name.replaceChildren(...(st.mic ? [] : [icon("micoff")]), self ? (st.screen ? "Your screen" : "You") : st.screen ? `${p.name}'s screen` : p.name, ...(live ? [] : [p.ok ? ", reconnecting" : ", connecting"]));
     };
+    box.addEventListener("click", () => { if (s && !box.classList.contains("big")) { s.pinned = s.pinned === p ? null : p; paint(); } });
     box.addEventListener("dblclick", () => full(box));
     return box;
   }
@@ -193,42 +231,54 @@ const Calls = (() => {
   const full = (box) => document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen?.().catch(() => {});
 
   let ui;
+  const shrink = () => { layer.classList.add("tiny"); document.body.classList.add("in-call"); };
+  const set = (b, on, label) => { if (!b) return; b.classList.toggle("on", on); b.lastChild.textContent = label; };
   function build() {
     const c = conv(s.group);
     s.self.tile = tile(s.self, true);
     const button = (name, label, run, cls = "") => { const b = el("button", { class: cls, onclick: doing(run) }, icon(name), el("span", {}, label)); return b; };
     ui = {
-      stage: el("div", { class: "tiles" }), time: el("span", { class: "note" }),
+      name: c?.name || "Call", stage: el("div", { class: "tiles" }), time: el("time", {}), who: el("b", {}, c?.name || "Call"), people: el("aside", { class: "people" }),
       mic: button("mic", "Mute", async () => { s.micOn = !s.micOn; if (s.mic) s.mic.enabled = s.micOn; tellState(); paint(); }),
       cam: button("video", "Camera", toggleCam),
-      share: canShare && button("screen", "Share screen", share),
+      share: canShare && button("screen", "Share", share),
       flip: phone && button("flip", "Flip", flip),
-      full: !phone && button("full", "Full screen", async () => full(ui.stage)),
+      full: !phone && button("full", "Full screen", async () => full(layer)),
+      list: button("people", "People", async () => { layer.classList.toggle("listed"); set(ui.list, layer.classList.contains("listed"), "People"); }),
     };
     layer.replaceChildren(
-      el("header", {}, el("button", { class: "round", "aria-label": "Back to chats", onclick: () => { layer.classList.add("small"); document.body.classList.add("in-call"); } }, icon("down")), el("div", {}, el("h2", {}, c?.name || "Call"), ui.time)),
       ui.stage,
-      el("footer", {}, [ui.mic, ui.cam, ui.share, ui.flip, ui.full], button("end", "Leave", async () => end(), "hang")),
-      el("button", { class: "mini", onclick: () => { layer.classList.remove("small"); document.body.classList.remove("in-call"); } }, icon("phone"), el("b", {}, c?.name || "Call"), el("span", { class: "mini-time" }), el("span", { class: "back" }, "Return")));
-    layer.className = ""; layer.hidden = false;
-    s.clock = setInterval(clockTick, 1000);
+      el("header", {}, el("button", { class: "round", "aria-label": "Back to chats", title: "Back to chats", onclick: shrink }, icon("down")), el("div", { class: "island" }, icon("sound"), ui.who, ui.time)),
+      ui.people,
+      el("footer", {}, [ui.mic, ui.cam, ui.share, ui.flip, ui.list, button("chats", "Chat", async () => { shrink(); go("chat", { id: s.group }); }), ui.full], button("end", "Leave", async () => end(), "hang")),
+      el("button", { class: "mini", onclick: () => { layer.classList.remove("tiny"); document.body.classList.remove("in-call"); } }, icon("phone"), el("b", {}, c?.name || "Call"), el("span", { class: "mini-time" }), el("span", { class: "back" }, "Return")));
+    layer.className = !phone && c?.kind === "group" ? "listed" : ""; layer.hidden = false;
+    set(ui.list, layer.classList.contains("listed"), "People"); paintTop();
+    s.clock = setInterval(clockTick, 1000); s.ears = setInterval(listenForVoices, 300);
     paint();
   }
   function clockTick() {
     if (!s) return;
     const t = s.began ? Math.floor((Date.now() - s.began) / 1000) : 0;
     const text = s.began ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : s.note || "Connecting";
-    ui.time.textContent = text; layer.querySelector(".mini-time").textContent = text;
+    ui.time.textContent = text; if (s.began) ui.time.className = "busy"; layer.querySelector(".mini-time").textContent = text;
   }
   function paint() {
     if (!s || !ui) return;
     const all = [...s.people.values(), s.self], sharing = all.find((p) => (p.me ? !!s.screen : p.state?.screen));
-    const order = sharing ? [sharing, ...all.filter((p) => p !== sharing)] : all;
-    order.forEach((p, i) => { if (ui.stage.children[i] !== p.tile) { ui.stage.insertBefore(p.tile, ui.stage.children[i] || null); p.tile.play(); } p.tile.paint(); });
+    // One person fills the call: whoever shares a screen, was picked, or spoke last. The rest sit in a strip.
+    const others = [...s.people.values()], big = sharing || (all.includes(s.pinned) && s.pinned) || (others.includes(s.speaker) && s.speaker) || others[0] || s.self;
+    let at = 0;
+    all.forEach((p) => {
+      if (p.tile.parentNode !== ui.stage) { ui.stage.append(p.tile); p.tile.play(); }
+      p.tile.classList.toggle("big", p === big);
+      if (p !== big) p.tile.style.setProperty("--at", at++);
+      p.tile.paint();
+    });
     ui.stage.className = `tiles n${all.length} ${sharing ? "sharing" : ""}`;
-    const set = (b, on, label) => { if (!b) return; b.classList.toggle("on", on); b.lastChild.textContent = label; };
+    paintVoices();
     ui.mic.classList.toggle("off", !s.micOn); ui.mic.lastChild.textContent = s.micOn ? "Mute" : "Unmute"; ui.mic.firstChild.replaceWith(icon(s.micOn ? "mic" : "micoff"));
-    set(ui.cam, !!s.cam, s.cam ? "Stop camera" : "Camera"); set(ui.share, !!s.screen, s.screen ? "Stop sharing" : "Share screen");
+    set(ui.cam, !!s.cam, "Camera"); set(ui.share, !!s.screen, s.screen ? "Stop sharing" : "Share");
     if (ui.flip) ui.flip.hidden = !s.cam || !!s.screen;
     clockTick();
   }
@@ -243,7 +293,7 @@ const Calls = (() => {
     ringing = c.id;
     const chat = conv(c.group), who = chat?.people.find((p) => p.id === c.fromId) || { id: c.fromId, name: c.from };
     const answer = (video) => () => { hushed.add(c.id); go("chat", { id: c.group }); open(c.group, video, c.id); };
-    ringer.replaceChildren(el("div", { class: "card" }, face(who, 120), el("h2", {}, c.from), el("p", { class: "note" }, `${c.video ? "Video" : "Voice"} call${chat?.kind === "group" ? ` in ${chat.name}` : ""}`),
+    ringer.replaceChildren(el("div", { class: "card" }, face(who, 112), el("h2", {}, c.from), el("p", { class: "note" }, `${c.video ? "Video" : "Voice"} call${chat?.kind === "group" ? ` in ${chat.name}` : ""}`),
       el("div", { class: "answer" },
         el("button", { class: "no", onclick: () => { hushed.add(c.id); stopRinging(); api("call_decline", { call: c.id }).catch(() => {}); } }, icon("end"), "Decline"),
         c.video && el("button", { onclick: answer(false) }, icon("phone"), "Voice only"),
