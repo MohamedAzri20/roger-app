@@ -1,0 +1,27 @@
+name: Tidy
+on:
+  push:
+    paths: [".github/workflows/tidy.yml"]
+permissions:
+  contents: write
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Put the app's files on their own branch
+        run: |
+          git config user.name roger-build; git config user.email build@users.noreply.github.com
+          git checkout --orphan site
+          git rm -rq --cached .github
+          rm -rf .github
+          git add -A && git commit -qm "Roger's screens" && git push -f origin site
+      - name: Release the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum setup/Roger-Setup-1.2.0.exe | grep a2f2acd7125d2c73f015363035c720ab60f25cdd6ce5b87438dbef7cd2922faf
+          gh release create v1.2.0 setup/Roger-Setup-1.2.0.exe --target main --title "Roger 1.2.0" --notes "Download **Roger-Setup-1.2.0.exe** and open it. If Windows shows a blue box, click More info, then Run anyway.
+
+          - Fixes the microphone and camera on Windows
+          - Updates from inside the app"
