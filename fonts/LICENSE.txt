@@ -1,8 +1,0 @@
-Figtree, Inter, Nunito, Lexend and Outfit are used under the SIL Open Font License 1.1.
-https://openfontlicense.org
-Inter: Copyright The Inter Project Authors (https://github.com/rsms/inter)
-Nunito: Copyright The Nunito Project Authors (https://github.com/googlefonts/nunito)
-Lexend: Copyright The Lexend Project Authors (https://github.com/googlefonts/lexend)
-Outfit: Copyright The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
-
-Figtree: Copyright The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
