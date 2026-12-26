@@ -9,19 +9,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Put the app's files on their own branch
+      - name: Keep only the readme here
         run: |
+          git ls-remote --exit-code origin site
           git config user.name roger-build; git config user.email build@users.noreply.github.com
-          git checkout --orphan site
-          git rm -rq --cached .github
-          rm -rf .github
-          git add -A && git commit -qm "Roger's screens" && git push -f origin site
-      - name: Release the installer
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum setup/Roger-Setup-1.2.0.exe | grep a2f2acd7125d2c73f015363035c720ab60f25cdd6ce5b87438dbef7cd2922faf
-          gh release create v1.2.0 setup/Roger-Setup-1.2.0.exe --target main --title "Roger 1.2.0" --notes "Download **Roger-Setup-1.2.0.exe** and open it. If Windows shows a blue box, click More info, then Run anyway.
+          git rm -rq .
+          cat > README.md <<'END'
+          # Roger
 
-          - Fixes the microphone and camera on Windows
-          - Updates from inside the app"
+          Chat, call and buzz your friends. Hold to talk, send stickers, photos, videos and files, share your screen, or make their phone vibrate with one tap.
+
+          Roger is invite only. Ask a friend who uses it for their code or link.
+
+          ## Windows
+
+          **[Download the latest Roger installer](https://github.com/MohamedAzri20/roger-app/releases/latest)** - pick the file named `Roger-Setup-x.x.x.exe` and open it.
+
+          Windows may show a blue SmartScreen box because the app isn't signed. Click **More info**, then **Run anyway**.
+
+          Already use Roger on your phone? Choose **I already use Roger on my phone** and type the code from your phone's Settings > Devices.
+
+          ## iPhone and Android
+
+          Open **[Roger](https://mohamedazri20.github.io/roger-app/)** on your phone.
+
+          - **iPhone:** in Safari, tap Share, then **Add to Home Screen**. Open Roger from the new icon. Needs iOS 16.4 or newer.
+          - **Android:** in Chrome, tap **Install app**.
+
+          ## Updates
+
+          New screens arrive by themselves. On Windows, open **Settings > Updates** and press **Update now** when there is a new version.
+          END
+          git add README.md && git commit -qm "Only the readme and the releases live here" && git push origin HEAD:main
