@@ -349,3 +349,5 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 .level + .note { margin: 0; } .setup .steps { margin: 12px 0 14px; } .setup .steps ~ .wide { margin: 0; } .devices .line .grow { flex: 1 0 auto; } .devices .line > :last-child { min-width: 0; flex: 0 1 auto; }
 .mycode .two { width: min(100%, 320px); } .mycode .two > * { white-space: nowrap; padding-inline: 14px; }
 .msg.poll { min-width: min(320px, 70vw); display: block; padding: 10px 14px 7px; } .msg .poll { padding: 2px 0 4px; }
+.clip { position: relative; } .get { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; border-radius: calc(var(--rb) - 4px); background: rgb(6 8 15 / .45); color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; } .get .icon { width: 46px; height: 46px; padding: 11px 9px 11px 13px; border-radius: 50%; background: rgb(6 8 15 / .6); } .clip:has(.get) video { min-width: 220px; min-height: 130px; }
+.msg.video > .note { padding: 5px 10px 0; }

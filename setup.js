@@ -85,10 +85,10 @@ function devicePanel(changed = () => {}) {
 }
 
 // ---------- first steps ----------
-const STEPS = ["sound", "look", "push", "friend"];
-const nextStep = (from) => { const rest = STEPS.slice(STEPS.indexOf(from) + 1).filter((s) => s !== "push" || (canPush && !data.me.subscribed && Notification.permission === "default")); store.set("step", rest[0] || null); if (!rest[0]) { skipPush = true; view = { name: "home" }; } render(); };
+const STEPS = ["sound", "look", "push", "friend"], needed = (s) => s !== "friend" || !(data.convs.length || data.sent.length);
+const nextStep = (from) => { const rest = STEPS.slice(STEPS.indexOf(from) + 1).filter(needed).filter((s) => s !== "push" || (canPush && !data.me.subscribed && Notification.permission === "default")); store.set("step", rest[0] || null); if (!rest[0]) { skipPush = true; view = { name: "home" }; } render(); };
 function stepScreen(step) {
-  const order = ["name", ...STEPS.filter((s) => s !== "push" || canPush)], at = order.indexOf(step);
+  const order = ["name", ...STEPS.filter(needed).filter((s) => s !== "push" || canPush)], at = order.indexOf(step);
   const card = (title, words, ...kids) => setup(el("div", { class: "progress", role: "img", "aria-label": `Step ${at + 1} of ${order.length}` }, order.map((_, i) => el("i", { class: i <= at ? "on" : "" }))), el("h1", {}, title), words && el("p", {}, words), ...kids);
   const on = (label = "Continue") => el("button", { class: "main", onclick: () => nextStep(step) }, label), later = (label = "Not now") => el("button", { class: "plain", onclick: () => nextStep(step) }, label);
   if (step === "sound") {
