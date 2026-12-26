@@ -42,6 +42,9 @@ const Sounds = (() => {
 
   return {
     list, audio,
+    ring() { try { [659, 784, 988, 784, 659, 784, 988].forEach((f, i) => tone(f, f, i * 0.14, 0.32, "sine", 0.3)); } catch { /* no sound */ } },
+    dial() { try { tone(425, 425, 0, 1, "sine", 0.07); } catch { /* no sound */ } },
+    hangup() { try { tone(480, 300, 0, 0.22, "sine", 0.14); } catch { /* no sound */ } },
     play(name) { try { list[name]?.[1](); } catch { /* no sound on this device */ } },
     // For clips that start by themselves; a tap uses an <audio> element instead.
     async playUrl(url) {

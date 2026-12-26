@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const app = $("app"), sheet = $("sheet"), toastBox = $("toast");
+const app = $("app"), sheet = $("sheet"), menu = $("menu"), toastBox = $("toast");
 
 const store = {
   get(k) { try { return localStorage.getItem("roger." + k); } catch { return null; } },
@@ -10,9 +10,15 @@ const store = {
 const isIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(navigator.userAgent);
 const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+// Inside the Windows app. It can't get push messages, so it keeps a question open to the server instead.
+const host = window.chrome?.webview || null;
+const canPush = !host && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-const ACCENTS = { Sun: "#FFC72C", Mint: "#63D6B0", Sky: "#86BCFF", Coral: "#FF967F", Lilac: "#BFA8FF", Rose: "#FF9CC4", Lime: "#B7DE5A", Stone: "#C9CDDC" };
+// Colour, and the text colour that reads well on it.
+const ACCENTS = { Sun: ["#FFC72C", "#15171C"], Blue: ["#1F6FEB", "#FFFFFF"], Mint: ["#5CD0AA", "#15171C"], Sky: ["#7DB8FF", "#15171C"], Coral: ["#FF8F77", "#15171C"],
+  Lilac: ["#BBA4FF", "#15171C"], Rose: ["#FF96BF", "#15171C"], Lime: ["#B2DA52", "#15171C"], Forest: ["#1F7A46", "#FFFFFF"], Graphite: ["#4A5060", "#FFFFFF"] };
+const FONTS = { System: "var(--system)", Inter: "Inter, var(--system)", Nunito: "Nunito, var(--system)", Lexend: "Lexend, var(--system)", Outfit: "Outfit, var(--system)" };
+const BUTTONS = { apple: "Apple-like", rounded: "Rounded", square: "Square" };
 const FACES = ["#FFC72C", "#63D6B0", "#86BCFF", "#FF967F", "#BFA8FF", "#FF9CC4"];
 const MOTIONS = { none: "Still", bounce: "Bounce", wobble: "Wobble", spin: "Spin", pulse: "Pulse", shake: "Shake", float: "Float", jump: "Jump" };
 // Starter stickers: [picture, motion, sound]
@@ -52,6 +58,12 @@ const ICONS = {
   buzz: "M9 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4",
   bell: "M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20.500h4", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3",
   photo: "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8.500 10.500h.01M4 18l5.500-4.500 3 2.500 3.500-3.500 4.500 4",
+  phone: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z", end: "M3 14c0-5 18-5 18 0v1.500a1 1 0 0 1-1.200 1l-3.600-.8a1 1 0 0 1-.8-1v-2a13 13 0 0 0-6.800 0v2a1 1 0 0 1-.8 1l-3.600.8a1 1 0 0 1-1.200-1z",
+  video: "M5 6h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM16 11l6-3.500v9L16 13", screen: "M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 21h8M12 7.500v6M9.500 10L12 7.500 14.500 10",
+  micoff: "M9 9v2a3 3 0 0 0 5 2.200M15 9.500V6a3 3 0 0 0-5.700-1.300M5.500 11.500a6.500 6.500 0 0 0 11 4.700M18.500 11.500c0 .7-.1 1.300-.3 2M12 18v3M4 4l16 16", flip: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4",
+  full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", down: "M6 9l6 6 6-6", chats: "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-5 4v-4H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z",
+  people: "M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.200M18 14.500c2.200.8 3.500 2.700 3.500 5.500",
+  settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z",
   sticker: "M12 3a9 9 0 1 0 9 9c-5 0-9-4-9-9zM12 3c1 5 4 8 9 9M8.500 14.500c1 1.500 3 2 4.500 1.500",
 };
 function icon(name) {
@@ -60,6 +72,13 @@ function icon(name) {
   p.setAttribute("d", ICONS[name]); s.append(p);
   return s;
 }
+
+const side = el("aside", { id: "side" }), mainBox = el("main", { id: "main" });
+app.append(side, mainBox);
+// Room for two columns: the chat list stays put and the rest opens beside it.
+const roomy = matchMedia("(min-width: 840px)"), wide = () => roomy.matches;
+roomy.addEventListener("change", () => { chatUi = null; if (data) render(); });
+const show = (...kids) => mainBox.replaceChildren(...kids);
 
 let toastTimer;
 function toast(text) {
@@ -80,7 +99,7 @@ async function request(url, body, headers) {
   } catch { throw new Error("Can't reach Roger. Check your internet connection."); }
   const out = await res.json().catch(() => ({}));
   if (res.status === 401 && token && out.error) { store.set("token", null); data = null; render(); }
-  if (!res.ok) throw new Error(out.error || "Roger's server had a problem. Try again in a moment.");
+  if (!res.ok) throw Object.assign(new Error(out.error || "Roger's server had a problem. Try again in a moment."), { status: res.status });
   for (const [path, url] of Object.entries(out.links || {})) {
     // Keep the first link for most of a day, so pictures aren't downloaded again on every refresh.
     if (!(urls.get(path)?.until > Date.now())) urls.set(path, { url, until: Date.now() + 20 * 3600e3 });
@@ -92,10 +111,13 @@ async function api(action, fields = {}) {
   const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields }), { "content-type": "application/json" });
   if (out.token) store.set("token", out.token);
   if (action === "block") threads.clear(); // what may be shown has changed, so load the chats again
-  if (out.convs) data = out;
+  if (out.convs) { data = out; Calls.sync(out.calls || []); }
   if (out.messages) {
     if (!threads.has(out.open)) threads.set(out.open, new Map());
-    out.messages.forEach((m) => threads.get(out.open).set(m.id, m));
+    const t = threads.get(out.open);
+    // Gone from the newest page means someone deleted it.
+    if (!fields.before) { const from = out.messages[0]?.id ?? 0, still = new Set(out.messages.map((m) => m.id)); for (const id of t.keys()) if (id >= from && !still.has(id)) t.delete(id); }
+    out.messages.forEach((m) => t.set(m.id, m));
   }
   return out;
 }
@@ -150,10 +172,15 @@ function when(iso) {
 
 function look() {
   const mode = store.get("mode") || "auto", root = document.documentElement;
-  const dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.mode = dark ? "dark" : "light";
-  root.style.setProperty("--accent", ACCENTS[store.get("accent")] || ACCENTS.Sun);
-  document.querySelector("meta[name=theme-color]").content = dark ? "#14151C" : "#FFFFFF";
+  const dark = mode === "dark" || mode === "black" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.mode = mode === "black" ? "black" : dark ? "dark" : "light";
+  const [accent, on] = ACCENTS[store.get("accent")] || ACCENTS.Sun;
+  root.style.setProperty("--accent", accent);
+  root.style.setProperty("--on", on);
+  root.style.setProperty("--font", FONTS[store.get("font")] || FONTS.System);
+  root.dataset.buttons = BUTTONS[store.get("buttons")] ? store.get("buttons") : "apple";
+  document.querySelector("meta[name=theme-color]").content = mode === "black" ? "#000000" : dark ? "#17181D" : "#FFFFFF";
+  host?.postMessage({ type: "look", dark, black: mode === "black" });
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);
 
@@ -194,7 +221,7 @@ async function turnOnPush() {
 }
 
 // ---------- first steps ----------
-const setup = (...kids) => app.replaceChildren(el("div", { class: "setup" }, ...kids));
+const setup = (...kids) => { side.replaceChildren(); sideUi = null; app.className = "first"; show(el("div", { class: "setup" }, ...kids)); };
 const logo = () => el("img", { src: "icons/192.png", alt: "", class: "logo" });
 const codeNote = () => {
   const i = invite();
@@ -216,7 +243,17 @@ function nameScreen() {
   const input = el("input", { type: "text", id: "name", maxLength: 24, autocomplete: "given-name", required: true });
   setup(logo(), el("h1", {}, "What should people call you?"),
     el("form", { onsubmit: doing(async () => { await api("register", { name: input.value }); render(); }) },
-      el("label", { for: "name" }, "Your name"), input, el("button", { class: "main" }, "Continue")));
+      el("label", { for: "name" }, "Your name"), input, el("button", { class: "main" }, "Continue")),
+    host && el("button", { class: "plain", onclick: linkScreen }, "I already use Roger on my phone"));
+}
+// Connects this computer to the account on the phone.
+function linkScreen() {
+  const input = el("input", { type: "text", id: "link", autocomplete: "off", placeholder: "ABCDE-FGHJK", maxLength: 14, required: true });
+  setup(logo(), el("h1", {}, "Use your phone's account"),
+    el("ol", { class: "steps" }, el("li", {}, "Open Roger on your phone"), el("li", {}, "Go to Settings, then Use on a computer"), el("li", {}, "Type the code it shows here")),
+    el("form", { onsubmit: doing(async () => { await api("link", { code: input.value }); view = { name: "home" }; render(); }) },
+      el("label", { for: "link" }, "Code from your phone"), input, el("button", { class: "main" }, "Connect")),
+    el("button", { class: "plain", onclick: () => render() }, "Back"));
 }
 function pushScreen() {
   setup(logo(), el("h1", {}, isIPhone || isAndroid ? "Let your phone buzz" : "Turn on notifications"), el("p", {}, "Roger only notifies you about your own friends and groups."),
@@ -225,33 +262,61 @@ function pushScreen() {
 }
 
 // ---------- page parts ----------
-function page(title, { back, side, tab } = {}, ...kids) {
-  const waiting = data.requests.length, unread = data.convs.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
-  const tabButton = (name, label, n) => el("button", { "aria-current": tab === name ? "page" : false, onclick: () => go(name) }, label, n > 0 && el("b", { class: "count" }, String(n)));
-  app.replaceChildren(
-    el("header", { class: "bar" }, back && el("button", { class: "round", "aria-label": "Back", onclick: back }, icon("back")), el("h1", {}, title), side),
-    el("div", { class: "body" }, ...kids),
-    ...(tab ? [el("nav", { class: "tabs", "aria-label": "Main" }, tabButton("home", "Chats", unread), tabButton("friends", "Friends", waiting), tabButton("settings", "Settings", 0))] : []));
+const unreadAll = () => data.convs.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+const badge = (n) => n > 0 && el("b", { class: "count" }, n > 99 ? "99+" : String(n));
+const TABS = () => [["home", "Chats", "chats", unreadAll()], ["friends", "Friends", "people", data.requests.length], ["settings", "Settings", "settings", 0]];
+function page(title, { back, side: extra, tab } = {}, ...kids) {
+  show(el("header", { class: "bar" }, back && el("button", { class: "round", "aria-label": "Back", onclick: back }, icon("back")), el("h1", {}, title), extra),
+    el("div", { class: "scroll" }, el("div", { class: "body" }, ...kids)),
+    ...(tab && !wide() ? [el("nav", { class: "tabs", "aria-label": "Main" }, TABS().map(([name, label, pic, n]) =>
+      el("button", { "aria-current": tab === name ? "page" : false, onclick: () => go(name) }, el("span", { class: "pic" }, icon(pic), badge(n)), label)))] : []));
+}
+
+// ---------- the left column on a computer ----------
+let sideUi = null, search = "";
+const chatRow = (c) => el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
+  row(face(c.kind === "direct" ? { id: c.friend, name: c.name, avatar: c.avatar } : c, 46), c.name, lastLine(c),
+    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), badge(c.unread))));
+function paintSide() {
+  app.className = wide() ? "wide" : "";
+  if (!wide()) { side.replaceChildren(); sideUi = null; return; }
+  if (!sideUi) {
+    const input = el("input", { type: "search", id: "find", placeholder: "Search", "aria-label": "Search chats", oninput: (e) => { search = e.target.value; paintSide(); },
+      onkeydown: (e) => { if (e.key === "Enter") sideUi.list.querySelector(".row")?.click(); if (e.key === "Escape") { search = input.value = ""; input.blur(); paintSide(); } } });
+    sideUi = { rail: el("nav", { class: "rail", "aria-label": "Main" }), list: el("div", { class: "list" }), input };
+    side.replaceChildren(sideUi.rail, el("div", { class: "column" }, el("header", { class: "bar" }, el("h1", {}, "Chats"), el("button", { class: "round", "aria-label": "Add a friend or group", title: "Add a friend or group", onclick: () => go("add") }, icon("plus"))), el("div", { class: "find" }, input), sideUi.list));
+  }
+  const at = { chat: "home", walkie: "home", info: "home", home: "home", friends: "friends", add: "friends", newgroup: "friends" }[view.name] || "settings";
+  sideUi.rail.replaceChildren(...TABS().map(([name, label, pic, n]) => el("button", { "aria-current": at === name ? "page" : false, title: label, "aria-label": label, onclick: () => go(name) }, icon(pic), badge(n))),
+    el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, face(data.me, 34)));
+  const want = search.trim().toLowerCase(), found = data.convs.filter((c) => c.name.toLowerCase().includes(want));
+  sideUi.list.replaceChildren(...(found.length ? found.map(chatRow) : [el("p", { class: "note none" }, want ? "No chat with that name." : "No chats yet.")]));
 }
 const row = (left, title, note, ...right) => [left, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)), ...right];
 
+function callWords(m) {
+  const kind = m.meta.video ? "Video call" : "Voice call", t = m.meta.seconds || 0;
+  if (!m.meta.ended) return kind;
+  if (!m.meta.answered) return m.mine ? `${kind}, no answer` : `Missed ${kind.toLowerCase()}`;
+  return `${kind}, ${t < 60 ? `${t} sec` : `${Math.round(t / 60)} min`}`;
+}
 function lastLine(c) {
   const m = c.last;
   if (!m) return c.kind === "direct" ? "Say hello" : `${c.people.length} ${c.people.length === 1 ? "person" : "people"}`;
-  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker" }[m.kind];
+  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker", call: callWords(m) }[m.kind];
   return m.mine ? `You: ${text}` : c.kind === "group" ? `${m.name}: ${text}` : text;
 }
 
 // ---------- home, friends ----------
+const notices = () => [
+  canPush && !data.me.subscribed && el("div", { class: "notice" }, `This ${isIPhone || isAndroid ? "phone" : "computer"} can't receive buzzes yet.`, el("button", { class: "small", onclick: doing(turnOnPush) }, "Turn on")),
+  data.requests.length > 0 && el("button", { class: "notice", onclick: () => go("friends") }, `${data.requests[0].name}${data.requests.length > 1 ? ` and ${data.requests.length - 1} more want` : " wants"} to be friends`, el("span", { class: "small" }, "Answer")),
+];
 function homeScreen() {
-  const add = el("button", { class: "round fill", "aria-label": "Add a friend or group", onclick: () => go("add") }, icon("plus"));
-  page("Chats", { side: add, tab: "home" },
-    canPush && !data.me.subscribed && el("div", { class: "notice" }, `This ${isIPhone || isAndroid ? "phone" : "computer"} can't receive buzzes yet.`, el("button", { class: "small", onclick: doing(turnOnPush) }, "Turn on")),
-    data.requests.length > 0 && el("button", { class: "notice", onclick: () => go("friends") }, `${data.requests[0].name}${data.requests.length > 1 ? ` and ${data.requests.length - 1} more want` : " wants"} to be friends`, el("span", { class: "small" }, "Answer")),
-    data.convs.length ? el("div", { class: "list" }, data.convs.map((c) => el("button", { class: "row", onclick: () => go("chat", { id: c.id }) },
-      row(face(c.kind === "direct" ? { id: c.friend, name: c.name, avatar: c.avatar } : c), c.name, lastLine(c),
-        el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), c.unread > 0 && el("b", { class: "count" }, String(c.unread)))))))
-      : el("div", { class: "empty" }, el("h2", {}, `Hi ${data.me.name}`), el("p", {}, "Add a friend to start chatting and buzzing."), el("button", { class: "main", onclick: () => go("add") }, "Add a friend")));
+  const empty = el("div", { class: "empty" }, el("h2", {}, `Hi ${data.me.name}`), el("p", { class: "note" }, "Add a friend to start chatting, calling and buzzing."), el("button", { class: "main", onclick: () => go("add") }, "Add a friend"));
+  if (wide()) return show(el("div", { class: "welcome" }, ...notices().filter(Boolean), data.convs.length ? el("div", { class: "empty" }, el("img", { src: "icons/192.png", alt: "", class: "logo" }), el("p", { class: "note" }, "Pick a chat on the left.")) : empty));
+  page("Chats", { side: el("button", { class: "round", "aria-label": "Add a friend or group", onclick: () => go("add") }, icon("plus")), tab: "home" },
+    ...notices(), data.convs.length ? el("div", { class: "list" }, data.convs.map(chatRow)) : empty);
 }
 
 function friendsScreen() {
@@ -330,7 +395,39 @@ function voiceBox(m) {
 }
 
 function bubble(m, group) {
+  const li = makeBubble(m, group);
+  if (m.kind !== "call") {
+    li.addEventListener("contextmenu", (e) => { if (String(getSelection())) return; e.preventDefault(); openMenu(m, e.clientX, e.clientY); });
+    // iPhones have no right click, so holding a message opens the same menu.
+    let timer;
+    li.addEventListener("touchstart", (e) => { const t = e.touches[0]; timer = setTimeout(() => openMenu(m, t.clientX, t.clientY), 480); }, { passive: true });
+    for (const ev of ["touchend", "touchmove", "touchcancel"]) li.addEventListener(ev, () => clearTimeout(timer), { passive: true });
+  }
+  return li;
+}
+function openMenu(m, x, y) {
+  const item = (label, run, cls = "") => el("button", { role: "menuitem", class: cls, onclick: doing(async () => { closeMenu(); await run(); }) }, label);
+  const items = [m.message && item("Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }),
+    m.kind === "sticker" && !m.mine && !m.meta.pack && item("Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }),
+    m.mine && item("Delete for everyone", async () => { await api("unsend", { id: m.id }); chatUi?.update(); }, "stop")].filter(Boolean);
+  if (!items.length) return;
+  menu.replaceChildren(...items);
+  menu.hidden = false;
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+  menu.style.top = `${y + h + 8 > innerHeight ? Math.max(8, y - h) : y}px`;
+  items[0].focus({ preventScroll: true });
+}
+const closeMenu = () => { menu.hidden = true; };
+addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(); });
+
+function makeBubble(m, group) {
   const time = el("time", { datetime: m.at }, clock(new Date(m.at)));
+  if (m.kind === "call") {
+    const live = (data.calls || []).find((c) => c.id === m.meta.call), missed = m.meta.ended && !m.meta.answered && !m.mine;
+    return el("li", { class: `event call ${missed ? "hot" : ""}` }, icon(m.meta.video ? "video" : "phone"), group && !m.mine ? `${m.name}: ${callWords(m)}` : callWords(m), time,
+      live ? el("button", { class: "small", onclick: () => Calls.join(live) }, "Join") : missed && el("button", { class: "small", onclick: () => Calls.start(view.id, m.meta.video) }, "Call back"));
+  }
   if (m.kind === "buzz" || m.kind === "notify") {
     const who = m.mine ? "You" : m.name, did = m.kind === "buzz" ? "buzzed" : "sent a quiet hello";
     return el("li", { class: `event ${m.urgent ? "hot" : ""}` }, m.message ? [el("b", {}, m.kind === "buzz" ? `${who} buzzed: ` : `${who}: `), m.message] : `${who} ${did}`, " ", time);
@@ -356,7 +453,7 @@ function openPhoto(src) {
 
 function chatScreen() {
   const c = conv(view.id);
-  if (chatUi?.id === c.id && app.contains(chatUi.list)) return chatUi.update();
+  if (chatUi?.id === c.id && mainBox.contains(chatUi.list)) return chatUi.update();
 
   const list = el("ol", { class: "msgs" }), scroller = el("div", { class: "scroll" }, list);
   const input = el("textarea", { rows: 1, maxLength: 1000, placeholder: "Message", "aria-label": "Message" });
@@ -374,14 +471,15 @@ function chatScreen() {
     if (key !== shownName) {
       shownName = key;
       title.replaceChildren(face(now.kind === "direct" ? { id: now.friend, name: now.name, avatar: now.avatar } : now, 40),
-        el("span", {}, el("h1", {}, now.name), el("span", { class: "note" }, now.muted ? "Muted" : now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}` : "Tap for details")));
+        el("span", {}, el("h1", {}, now.name), el("span", { class: "note" }, now.muted ? "Muted" : now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}` : wide() ? "Click for details" : "Tap for details")));
     }
     let day = "", at = 0;
     const want = [];
     for (const m of all) {
       const d = new Date(m.at).toDateString();
       if (d !== day) { day = d; want.push(["d" + d, () => el("li", { class: "day" }, d === new Date().toDateString() ? "Today" : new Date(m.at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))]); }
-      want.push([m.id, () => bubble(m, c.kind === "group")]);
+      const live = m.kind === "call" && (data.calls || []).some((x) => x.id === m.meta.call);
+      want.push([m.kind === "call" ? `${m.id}/${live}/${!!m.meta.ended}` : m.id, () => bubble(m, c.kind === "group"), m]);
     }
     if (!want.length && threads.has(c.id)) want.push(["empty", () => el("li", { class: "event" }, c.kind === "group" && now.people.length < 2 ? "Nobody else is here yet. Tap the name to invite people." : "No messages yet.")]);
     const keep = new Set(want.map((w) => w[0]));
@@ -391,6 +489,8 @@ function chatScreen() {
       if (list.children[at] !== shown.get(k)) list.insertBefore(shown.get(k), list.children[at] || null);
       at++;
     }
+    // Messages sent close together read as one block.
+    want.forEach(([k, , m], i) => { const p = want[i - 1]?.[2]; if (m) shown.get(k).classList.toggle("cont", !!p && p.from === m.from && !["buzz", "notify", "call"].includes(p.kind) && new Date(m.at) - new Date(p.at) < 180000); });
     if (stick) bottom();
   }
   async function send(fields, after) {
@@ -398,6 +498,7 @@ function chatScreen() {
     if (view.id === c.id) { update(); bottom(); }
     after?.(out);
   }
+  async function sendPhoto(f) { toast("Sending photo"); await send({ kind: "photo", media: await upload(await Media.shrink(f)) }); }
   function buttons() {
     const text = input.value.trim();
     sendButton.replaceChildren(icon(text ? "send" : "mic"));
@@ -433,17 +534,26 @@ function chatScreen() {
     try { const { messages } = await api("state", { open: c.id, before }); more = messages.length === 40; update(); scroller.scrollTop += scroller.scrollHeight - tall; } catch { more = true; }
   });
 
-  app.replaceChildren(el("div", { class: "chat" },
-    el("header", { class: "bar" }, el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title),
-    el("div", { class: "actions" },
-      el("button", { class: "fill", onclick: ring("buzz") }, icon("buzz"), "Buzz"),
-      el("button", { onclick: ring("notify") }, icon("bell"), "Notify"),
-      el("button", { onclick: () => go("walkie", { id: c.id }) }, icon("mic"), "Walkie")),
+  const tool = (name, label, run) => el("button", { class: "round", "aria-label": label, title: label, onclick: doing(run) }, icon(name));
+  const call = (video) => async () => { if (conv(c.id).people.length < 2) { go("info", { id: c.id }); throw new Error("Invite someone first."); } Calls.start(c.id, video); };
+  const actions = el("div", { class: "actions" },
+    el("button", { class: "fill", title: "Make their phone vibrate", onclick: ring("buzz") }, icon("buzz"), "Buzz"),
+    el("button", { title: "Send a quiet notification", onclick: ring("notify") }, icon("bell"), "Notify"),
+    el("button", { title: "Walkie-talkie", onclick: () => go("walkie", { id: c.id }) }, icon("mic"), "Walkie"));
+  show(el("div", { class: "chat" },
+    el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title, wide() && actions,
+      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true))),
+    !wide() && actions,
     scroller,
     el("div", { class: "write" },
-      el("button", { class: "round", "aria-label": "Send a photo or screenshot", onclick: doing(async () => { const f = await Media.pick(); if (f) { toast("Sending photo"); await send({ kind: "photo", media: await upload(await Media.shrink(f)) }); } }) }, icon("photo")),
-      el("button", { class: "round", "aria-label": "Stickers", onclick: () => stickerSheet((s) => send({ kind: "sticker", ...s })) }, icon("sticker")),
+      el("button", { class: "round", "aria-label": "Send a photo or screenshot", title: "Send a photo or screenshot", onclick: doing(async () => { const f = await Media.pick(); if (f) await sendPhoto(f); }) }, icon("photo")),
+      el("button", { class: "round", "aria-label": "Stickers", title: "Stickers", onclick: () => stickerSheet((s) => send({ kind: "sticker", ...s })) }, icon("sticker")),
       input, sendButton)));
+  // Paste a screenshot, or drop a picture on the chat.
+  input.addEventListener("paste", (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); sendPhoto(f).catch((x) => toast(x.message)); } });
+  scroller.addEventListener("dragover", (e) => e.preventDefault());
+  scroller.addEventListener("drop", (e) => { e.preventDefault(); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) sendPhoto(f).catch((x) => toast(x.message)); });
+  if (wide()) input.focus();
   chatUi = { id: c.id, list, update };
   buttons(); update(); bottom();
   refresh();
@@ -516,7 +626,7 @@ function walkieScreen() {
     label.textContent = detail === "live" ? "Talk now" : detail === "sending" ? "Sending" : modes[mode][1];
     if (detail === "sent") hint.textContent = "Sent";
   });
-  app.replaceChildren(el("div", { class: "chat walkie" }, el("header", { class: "bar" }, el("button", { class: "round", "aria-label": "Back to chat", onclick: () => go("chat", { id: c.id }) }, icon("back")), el("h1", {}, c.name)),
+  show(el("div", { class: "chat walkie" }, el("header", { class: "bar" }, el("button", { class: "round", "aria-label": "Back to chat", onclick: () => go("chat", { id: c.id }) }, icon("back")), el("h1", {}, c.name)),
     el("div", { class: "pick four" }, picks), el("div", { class: "stage" }, big, hint)));
   paint();
 }
@@ -567,12 +677,12 @@ function stickerSheet(send) {
 }
 function myStickersScreen() {
   const back = view.back;
-  page("Your stickers", { back: () => go(back.name, back) }, data.stickers.length ? el("div", { class: "grid big" }, data.stickers.map((s) => el("div", { class: "tile" }, stickerBox(s, 96),
+  page("Your stickers", { back: () => go(back.name, back) }, data.stickers.length ? el("div", { class: "grid big" }, data.stickers.map((s) => el("div", { class: "tile-s" }, stickerBox(s, 96),
     el("button", { class: "plain stop", onclick: sure("Tap again", async () => { await api("sticker_delete", { sticker: s.id }); render(); }) }, "Delete")))) : el("p", { class: "empty" }, "No stickers left."));
 }
 
 function choices(options, chosen, pick) {
-  const box = el("div", { class: `pick ${Object.keys(options).length > 4 ? "many" : ""}` }), all = Object.entries(options).map(([k, name]) => el("button", { type: "button", onclick: () => { set(k); pick(k); } }, name));
+  const box = el("div", { style: `--n:${Object.keys(options).length === 5 ? 5 : 4}`, class: `pick ${Object.keys(options).length > 4 ? "many" : ""}` }), all = Object.entries(options).map(([k, name]) => el("button", { type: "button", onclick: () => { set(k); pick(k); } }, name));
   const set = (v) => Object.keys(options).forEach((k, i) => all[i].setAttribute("aria-pressed", String(k === v)));
   box.append(...all); set(chosen);
   return box;
@@ -638,11 +748,15 @@ function settingsScreen() {
     if (Number.isNaN(h)) return;
     try { await api("settings", { [key]: h * 60 + m }); toast("Saved"); } catch (err) { toast(err.message); }
   } }));
-  const swatches = el("div", { class: "swatches" }, Object.entries(ACCENTS).map(([name, c]) => el("button", { "aria-label": name, "aria-pressed": String((store.get("accent") || "Sun") === name), style: `background:${c}`, onclick: () => { store.set("accent", name); look(); render(); } })));
+  const swatches = el("div", { class: "swatches" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { "aria-pressed": String((store.get("accent") || "Sun") === name), onclick: () => { store.set("accent", name); look(); render(); } }, el("i", { style: `background:${c}` }), name)));
+  const fonts = choices(Object.fromEntries(Object.keys(FONTS).map((f) => [f, f])), store.get("font") || "System", (f) => { store.set("font", f); look(); });
+  [...fonts.children].forEach((b) => { b.style.fontFamily = FONTS[b.textContent]; });
   page("Settings", { tab: "settings" },
     el("div", { class: "row me" }, face(me, 68), el("span", { class: "grow" }, el("span", { class: "title" }, me.name), el("span", { class: "note" }, prettyFriend(me.code))), el("button", { class: "small", onclick: () => go("profile") }, "Edit")),
     installPrompt && el("button", { class: "main", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, isAndroid ? "Install Roger on this phone" : "Install Roger on this computer"),
-    el("section", {}, el("h2", {}, "Look"), choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") || "auto", (m) => { store.set("mode", m); look(); }), swatches),
+    el("section", {}, el("h2", {}, "Look"), choices({ auto: "Auto", light: "Light", dark: "Dark", black: "Black" }, store.get("mode") || "auto", (m) => { store.set("mode", m); look(); }),
+      el("h3", {}, "Colour"), swatches, el("h3", {}, "Font"), fonts,
+      el("h3", {}, "Buttons"), choices(BUTTONS, store.get("buttons") || "apple", (b) => { store.set("buttons", b); look(); })),
     el("section", {}, el("h2", {}, "Notifications"),
       canPush && !me.subscribed && el("button", { class: "main", onclick: doing(turnOnPush) }, "Turn on notifications"),
       flip("push_buzz", "Buzzes", ""), flip("push_msgs", "Messages", "Chat, voice, photos and stickers"),
@@ -653,6 +767,8 @@ function settingsScreen() {
     el("section", {}, el("h2", {}, "Buzz sound"), el("p", { class: "note" }, "Plays while Roger is open. When it's closed, your phone uses its own sound."),
       choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, store.get("sound") ?? "radio", (s) => { store.set("sound", s); Sounds.play(s); }),
       el("label", { class: "row" }, row(null, "Play voice clips straight away", "In the chat you have open", el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") })))),
+    !host && el("button", { class: "wide", onclick: () => go("computer") }, "Use on a computer"),
+    host && el("button", { class: "wide stop", onclick: sure("Tap again to sign out here", async () => { store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out on this computer"),
     data.blocked.length > 0 && el("section", {}, el("h2", {}, "Blocked people"), data.blocked.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "", el("button", { class: "plain", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))))));
 }
 
@@ -667,6 +783,19 @@ function profileScreen() {
     el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); go("settings"); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")));
 }
 
+function computerScreen() {
+  const box = el("div", { class: "body-part" });
+  page("Use on a computer", { back: () => go("settings") }, box);
+  const show = async () => {
+    const { link, computers } = await api("link_code");
+    box.replaceChildren(el("section", { class: "mycode" }, el("p", {}, "Type this in Roger for Windows"), el("p", { class: "code" }, link.slice(0, 5) + "-" + link.slice(5)), el("p", { class: "note" }, "Works once, for 10 minutes.")),
+      el("p", { class: "note" }, "On the computer, open Roger and choose \"I already use Roger on my phone\". Both will then show the same friends and chats."),
+      el("p", { class: "note" }, "Don't send this code to anyone. It gives full access to your account."),
+      computers > 0 && el("button", { class: "wide stop", onclick: sure("Tap again to disconnect", async () => { await api("unlink"); toast("Disconnected"); go("settings"); }) }, computers === 1 ? "Disconnect 1 computer" : `Disconnect ${computers} computers`));
+  };
+  show().catch((e) => toast(e.message));
+}
+
 // ---------- which screen ----------
 function render() {
   if (!installed && !skipInstall && !store.get("token") && (isIPhone || isAndroid)) return installScreen();
@@ -676,9 +805,10 @@ function render() {
   if (invite() && view.name === "home") view = { name: "add" };
   if (view.id && !conv(view.id)) view = { name: "home" };
   if (view.name !== "chat") chatUi = null;
+  paintSide();
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen,
-    maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, profile: profileScreen })[view.name]();
-  const unread = data.convs.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+    maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen })[view.name]();
+  const unread = unreadAll();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
 }
 
@@ -686,12 +816,12 @@ function render() {
 // Screens that hold something half done must not be redrawn by a refresh.
 const redrawable = () => ["home", "friends", "chat"].includes(view.name) && !sheet.open;
 let refreshing = false, again = false;
-async function refresh() {
-  if (!store.get("token") || document.hidden) return;
+async function refresh(evenHidden = false) {
+  if (!store.get("token") || (document.hidden && evenHidden !== true)) return;
   if (refreshing) { again = true; return; }
   refreshing = true;
   try {
-    const before = JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me]), open = view.name === "chat" ? view.id : undefined;
+    const before = JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me]), open = view.name === "chat" && !document.hidden ? view.id : undefined;
     const known = open && new Set(threads.get(open)?.keys());
     const first = open && !threads.has(open);
     await api("state", { open });
@@ -700,7 +830,7 @@ async function refresh() {
       chatUi?.update();
       arrived(fresh);
     }
-    if (JSON.stringify([data.convs, data.requests, data.sent, data.me]) !== before && redrawable()) render();
+    if (JSON.stringify([data.convs, data.requests, data.sent, data.me]) !== before) { if (redrawable()) render(); else if (data) paintSide(); }
   } catch (e) {
     if (!data && store.get("token")) setup(logo(), el("h1", {}, "Can't connect"), el("p", {}, e.message), el("button", { class: "main", onclick: doing(start) }, "Try again"));
   } finally {
@@ -733,8 +863,42 @@ document.addEventListener("visibilitychange", refresh);
 let ticks = 0;
 setInterval(() => { if (view.name === "chat" || ++ticks % 3 === 0) refresh(); }, 8000);
 // Keeps the message box above the on-screen keyboard.
-const fit = () => { document.documentElement.style.setProperty("--screen", `${window.visualViewport.height}px`); if (view.name === "chat") scrollTo(0, 0); };
+const fit = () => { document.documentElement.style.setProperty("--screen", `${window.visualViewport.height}px`); scrollTo(0, 0); };
 if (window.visualViewport) { visualViewport.addEventListener("resize", fit); fit(); }
+
+// ---------- Windows app ----------
+async function listen() {
+  let since = null, requests = 0, token = "";
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  while (true) {
+    if (!store.get("token")) { await pause(1500); continue; }
+    if (token !== store.get("token")) { token = store.get("token"); since = null; }
+    try {
+      const out = await api("wait", { since, requests });
+      if (token !== store.get("token")) continue;
+      const first = since === null, asked = !first && out.requests > requests;
+      const changed = !first && (out.latest > since || out.requests !== requests);
+      since = Math.max(since ?? 0, out.latest); requests = out.requests;
+      if (asked && out.asker) tell({ kind: "friend", from: out.asker });
+      for (const d of out.news) {
+        if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(store.get("sound") ?? "radio"), i * 900);
+        if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) tell(d);
+      }
+      if (changed || first) refresh(out.news.some((d) => d.kind === "call"));
+    } catch { await pause(8000); }
+  }
+}
+function tell(d) {
+  const [title, body] = notificationWords(d);
+  host.postMessage({ type: "notify", title, body: body.replace("Tap to", "Click to"), group: d.group || "", friends: d.kind === "friend", quiet: d.kind === "notify" || d.kind === "buzz", raise: d.kind === "call" });
+}
+if (host) {
+  host.addEventListener("message", async ({ data: d }) => {
+    if (d.friends) go("friends");
+    else if (d.show && data) { await refresh(); if (conv(d.show)) go("chat", { id: d.show }); }
+  });
+  listen();
+}
 
 if (canPush) {
   navigator.serviceWorker.register("sw.js");
@@ -753,5 +917,8 @@ if (canPush) {
   else if (q.get("friends")) view = { name: "friends" };
   if (location.search && !(isIPhone && !installed)) history.replaceState(null, "", location.pathname);
 }
+addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && sideUi) { e.preventDefault(); sideUi.input.focus(); }
+  if (e.key === "Escape" && !menu.hidden) closeMenu();
+});
 look();
-start();
