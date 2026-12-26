@@ -1,0 +1,201 @@
+"use strict";
+// Pictures and voice: shrinking photos, cropping, cutting out stickers, recording.
+const Media = (() => {
+  const MAX = 3 * 1024 * 1024;
+
+  function pick() {
+    return new Promise((done) => {
+      const i = document.createElement("input");
+      i.type = "file"; i.accept = "image/*"; i.style.display = "none";
+      i.onchange = () => { done(i.files[0] || null); i.remove(); };
+      i.oncancel = () => { done(null); i.remove(); };
+      document.body.append(i); // Safari ignores inputs that aren't on the page
+      i.click();
+    });
+  }
+
+  // Any files: photos and videos, or everything.
+  function pickMany(accept = "") {
+    return new Promise((done) => {
+      const i = document.createElement("input");
+      i.type = "file"; i.multiple = true; i.style.display = "none";
+      if (accept) i.accept = accept;
+      i.onchange = () => { done([...i.files]); i.remove(); };
+      i.oncancel = () => { done([]); i.remove(); };
+      document.body.append(i);
+      i.click();
+    });
+  }
+  const BIG = 25 * 1024 * 1024;
+  const sizeWords = (n) => n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  // What a file is sent as. Browsers can't show every video, so the others travel as plain files.
+  const kindOf = (f) => /^image\/(jpeg|png|webp|gif|heic|heif|avif|bmp)/.test(f.type) ? "photo" : /\.(mp4|m4v|mov|webm)$/i.test(f.name) ? "video" : "file";
+  // Sends a big file straight to the store. progress gets 0 to 1; stop.now() cancels.
+  function put(address, file, type, progress, stop) {
+    return new Promise((ok, no) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", address); x.setRequestHeader("content-type", type);
+      x.upload.onprogress = (e) => progress(e.loaded / e.total);
+      x.onload = () => x.status < 300 ? ok() : no(new Error(x.status === 413 ? "That file is too big. The limit is 25 MB." : "The file couldn't be sent. Try again."));
+      x.onerror = () => no(new Error("The file couldn't be sent. Check your internet connection."));
+      x.onabort = () => no(new Error("Stopped"));
+      stop.now = () => x.abort();
+      x.send(file);
+    });
+  }
+
+  async function paste() {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) return item.getType(type);
+    }
+    throw new Error("Copy a picture first, then tap Paste.");
+  }
+
+  function load(blob) {
+    return new Promise((done, fail) => {
+      const img = new Image();
+      img.onload = () => done(img);
+      img.onerror = () => fail(new Error("This phone can't open that picture. Try a JPG or PNG."));
+      img.src = URL.createObjectURL(blob);
+    });
+  }
+  const isGif = async (blob) => new TextDecoder().decode(await blob.slice(0, 4).arrayBuffer()) === "GIF8";
+  const toBlob = (canvas, type, quality) => new Promise((done) => canvas.toBlob(done, type, quality));
+
+  // Photos go out at up to 1600 pixels, which also drops their hidden location data.
+  async function shrink(blob) {
+    if (await isGif(blob)) {
+      if (blob.size > MAX) throw new Error("That GIF is too big. The limit is 3 MB.");
+      return blob;
+    }
+    const img = await load(blob), k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    return toBlob(c, "image/jpeg", 0.82);
+  }
+
+  // A square you drag and pinch the picture in. shape: "square", "circle" or "draw".
+  function cropper(img) {
+    const S = 640, canvas = document.createElement("canvas");
+    canvas.width = canvas.height = S;
+    canvas.className = "crop";
+    const g = canvas.getContext("2d");
+    const fit = S / Math.min(img.naturalWidth, img.naturalHeight), small = S / Math.max(img.naturalWidth, img.naturalHeight);
+    let scale = fit, x = S / 2, y = S / 2, shape = "square", line = [], pointers = new Map(), pinch = 0;
+
+    const picture = (to) => {
+      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+      to.drawImage(img, x - w / 2, y - h / 2, w, h);
+    };
+    const outline = (to) => {
+      to.beginPath();
+      if (shape === "circle") to.arc(S / 2, S / 2, S / 2, 0, 7);
+      else if (shape === "draw" && line.length > 2) { line.forEach(([a, b], i) => i ? to.lineTo(a, b) : to.moveTo(a, b)); to.closePath(); }
+      else to.rect(0, 0, S, S);
+    };
+    function draw() {
+      g.clearRect(0, 0, S, S);
+      g.globalAlpha = shape === "square" || (shape === "draw" && line.length < 3) ? 1 : 0.3;
+      picture(g);
+      g.globalAlpha = 1;
+      g.save(); outline(g); g.clip(); picture(g); g.restore();
+      if (shape === "draw" && line.length) {
+        g.beginPath(); line.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b));
+        g.lineJoin = g.lineCap = "round";
+        g.lineWidth = 9; g.strokeStyle = "#14172E"; g.stroke();
+        g.lineWidth = 5; g.strokeStyle = "#fff"; g.stroke();
+      }
+    }
+    const spot = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * S / r.width, (e.clientY - r.top) * S / r.height]; };
+    const gap = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    const zoomTo = (s) => { const n = Math.min(fit * 6, Math.max(small * 0.7, s)), k = n / scale; x = S / 2 + (x - S / 2) * k; y = S / 2 + (y - S / 2) * k; scale = n; draw(); };
+
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, spot(e));
+      if (pointers.size === 2) { pinch = gap(); if (shape === "draw") line = []; }
+      else if (shape === "draw") line = [spot(e)];
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      const before = pointers.get(e.pointerId);
+      if (!before) return;
+      const now = spot(e);
+      pointers.set(e.pointerId, now);
+      if (pointers.size === 2) { const d = gap(); zoomTo(scale * d / pinch); pinch = d; }
+      else if (shape === "draw") line.push(now);
+      else { x += now[0] - before[0]; y += now[1] - before[1]; }
+      draw();
+    });
+    const up = (e) => pointers.delete(e.pointerId);
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+    draw();
+
+    return {
+      canvas,
+      setShape(s) { shape = s; line = []; draw(); },
+      zoom(v) { zoomTo(fit * v); }, // 1 fills the square
+      // 512 pixels; see-through corners stay see-through.
+      async result() {
+        if (shape === "draw" && line.length < 8) throw new Error("Draw around the part you want to keep.");
+        const c = document.createElement("canvas"), t = c.getContext("2d");
+        c.width = c.height = 512;
+        let from = [0, 0, S];
+        if (shape === "draw") { // zoom in on what was drawn
+          const xs = line.map((p) => p[0]), ys = line.map((p) => p[1]);
+          const l = Math.min(...xs), r = Math.max(...xs), u = Math.min(...ys), d = Math.max(...ys), side = Math.max(r - l, d - u, 20);
+          from = [(l + r - side) / 2, (u + d - side) / 2, side];
+        }
+        t.scale(512 / from[2], 512 / from[2]); t.translate(-from[0], -from[1]);
+        outline(t); t.clip(); picture(t);
+        return toBlob(c, "image/png");
+      },
+    };
+  }
+
+  // ---- voice ----
+  // Sent as plain WAV: iPhones and Androids record in different formats, but both play this one.
+  function wav(samples, rate) {
+    const v = new DataView(new ArrayBuffer(44 + samples.length * 2));
+    const text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+    text(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    text(36, "data"); v.setUint32(40, samples.length * 2, true);
+    samples.forEach((s, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+    return new Blob([v], { type: "audio/wav" });
+  }
+
+  async function record() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("This browser can't record sound.");
+    const stream = await openMedia({ audio: micWish() });
+    const rec = new MediaRecorder(stream), parts = [], began = Date.now();
+    rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    const ended = new Promise((done) => rec.onstop = done);
+    rec.start();
+    const close = async () => {
+      if (rec.state !== "inactive") rec.stop();
+      await ended;
+      stream.getTracks().forEach((t) => t.stop());
+    };
+    return {
+      cancel: close,
+      async stop() {
+        await close();
+        if (Date.now() - began < 500) return null;
+        const full = await Sounds.audio().decodeAudioData(await new Blob(parts, { type: rec.mimeType }).arrayBuffer());
+        const rate = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(full.duration * rate)), rate);
+        const s = off.createBufferSource(); s.buffer = full; s.connect(off.destination); s.start();
+        const out = await off.startRendering();
+        return { blob: wav(out.getChannelData(0), rate), seconds: Math.max(1, Math.round(full.duration)) };
+      },
+    };
+  }
+
+  return { pick, pickMany, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
+})();
