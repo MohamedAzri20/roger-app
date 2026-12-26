@@ -9,11 +9,6 @@ const canPush = !host && "serviceWorker" in navigator && "PushManager" in window
 
 const FACES = ["#FFC72C", "#63D6B0", "#86BCFF", "#FF967F", "#BFA8FF", "#FF9CC4"];
 const MOTIONS = { none: "Still", bounce: "Bounce", wobble: "Wobble", spin: "Spin", pulse: "Pulse", shake: "Shake", float: "Float", jump: "Jump" };
-// Starter stickers: [picture, motion, sound]
-const PACK = [["waving-hand", "wobble", "pop"], ["thumbs-up", "jump", "ping"], ["red-heart", "pulse", ""], ["face-with-tears-of-joy", "shake", ""], ["loudly-crying-face", "shake", "drop"],
-  ["party-popper", "bounce", "chime"], ["partying-face", "bounce", "horn"], ["fire", "pulse", ""], ["clapping-hands", "shake", "double"], ["folded-hands", "float", ""], ["thinking-face", "wobble", ""],
-  ["sleeping-face", "float", ""], ["eyes", "wobble", ""], ["hundred-points", "jump", "chime"], ["rocket", "float", "laser"], ["bell", "wobble", "ping"], ["hot-beverage", "float", ""],
-  ["pizza", "spin", ""], ["cat-face", "bounce", ""], ["ghost", "float", "laser"]];
 // Free sticker pictures. Checked licences: all three allow use in an app like this.
 const STICKER_SITES = [
   ["Google animated emoji", "https://googlefonts.github.io/noto-emoji-animation/", "Moving. Choose GIF when you download."],
@@ -21,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 7;         // raise together with version.json when the screens change
+const SCREENS = 8;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -31,6 +26,7 @@ const drafts = new Map();
 const readBy = new Map();  // conversation id -> { person: last message they read }
 const urls = new Map();    // private file -> { url, until }
 let chatUi = null;         // the open chat's live parts
+let sending = Promise.resolve(); // texts go out in order
 
 // ---------- helpers ----------
 // Builds elements. Text always goes in as text, so nobody's name or message can run as code.
@@ -45,7 +41,8 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 const ICONS = {
-  play: "M8 5l11 7-11 7z",
+  image: "M5 4h14a1.500 1.500 0 0 1 1.500 1.500v13A1.500 1.500 0 0 1 19 20H5a1.500 1.500 0 0 1-1.500-1.500v-13A1.500 1.500 0 0 1 5 4zM4 17l5-5 4 4 3-3 4 4M9 8.500h.01", word: "M5 7V5h14v2M12 5v14M9 19h6",
+  play: "M8 5l11 7-11 7z", ear: "M7 9a5 5 0 0 1 10 0c0 3.500-3.500 4.500-3.500 7.500a2.500 2.500 0 0 1-4.500 1.500M10 9.500a2 2 0 0 1 4 0",
   back: "M15 5l-7 7 7 7", plus: "M12 5v14M5 12h14", more: "M5 12h.01M12 12h.01M19 12h.01", send: "M4 12l16-8-6 16-3-7z",
   buzz: "M9 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4",
   bell: "M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20.500h4", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3",
@@ -96,10 +93,7 @@ async function request(url, body, headers, stop) {
   const out = await res.json().catch(() => ({}));
   if (res.status === 401 && token && out.error) { store.set("token", null); data = null; render(); }
   if (!res.ok) throw Object.assign(new Error(out.error || "Roger's server had a problem. Try again in a moment."), { status: res.status });
-  for (const [path, url] of Object.entries(out.links || {})) {
-    // Keep the first link for most of a day, so pictures aren't downloaded again on every refresh.
-    if (!(urls.get(path)?.until > Date.now())) urls.set(path, { url, until: Date.now() + 20 * 3600e3 });
-  }
+  takeLinks(out.links); takeLinks(out.state?.links);
   return out;
 }
 
@@ -116,12 +110,32 @@ function sayAway() {
 addEventListener("pagehide", sayAway);
 setInterval(() => { if (!amHere()) sayAway(); }, 15000);
 
+// Keep the first link for most of a day, so pictures aren't downloaded again on every refresh.
+function takeLinks(links) {
+  for (const [path, url] of Object.entries(links || {})) if (!(urls.get(path)?.until > Date.now())) urls.set(path, { url, until: Date.now() + 20 * 3600e3 });
+}
+
 async function api(action, fields = {}, stop) {
   const seen = ["state", "wait", "call_poll", "send"].includes(action) && amHere();
   if (seen) saidHere = true;
   const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields, ...(seen ? { here: true, on: device } : {}) }), { "content-type": "application/json" }, stop);
   if (out.token) store.set("token", out.token);
   if (action === "block") threads.clear(); // what may be shown has changed, so load the chats again
+  return absorb(out, fields);
+}
+// Takes in what the server says about chats and messages.
+let lastTimer, lastOut;
+function keepLast() {
+  lastTimer = null;
+  if (store.get("token") && lastOut) store.set("last", JSON.stringify({ at: Date.now(), out: lastOut, links: Object.fromEntries([...urls].filter(([, u]) => u.until > Date.now()).slice(-120)) }));
+}
+function absorb(out, fields = {}) {
+  if (out.convs) {
+    // Kept on the device, so Roger opens with your chats instead of a blank page.
+    const { messages, reads, open, token, links, presence, typing, calls, ...rest } = out;
+    lastOut = rest;
+    lastTimer ||= setTimeout(keepLast, 1500);
+  }
   if (out.convs) { data = out; Calls.sync(out.calls || []); }
   if (out.reads) readBy.set(out.open, out.reads);
   if (out.messages) {
@@ -427,8 +441,10 @@ function groupScreen() {
 
 // ---------- chat ----------
 function stickerBox(m, size = 132) {
-  const src = m.pack ? `stickers/${m.pack}.svg` : link(m.media);
-  return el("span", { class: "stick", style: `width:${size}px;height:${size}px` }, el("img", { src, alt: m.pack ? m.pack.replace(/-/g, " ") : "Sticker", class: `m-${m.motion || "none"}`, loading: "lazy" }));
+  if (m.meta?.big) size *= 1.5;
+  const img = el("img", { alt: m.pack ? m.pack.replace(/-/g, " ") : "Sticker", class: `m-${m.motion || "none"}` });
+  if (m.pack) drawSticker(img, m.pack); else img.src = link(m.media);
+  return el("span", { class: "stick", style: `width:${size}px;height:${size}px` }, img);
 }
 function playSound(s) {
   if (!s) return;
@@ -573,7 +589,7 @@ function makeBubble(m, group) {
   else if (m.kind === "photo") inside = el("button", { class: "photo", "aria-label": "Open photo", onclick: () => openPhoto(m) }, el("img", { src: link(m.media), alt: `Photo from ${m.mine ? "you" : m.name}`, loading: "lazy" }));
   else if (m.kind === "voice") inside = voiceBox(m);
   else if (m.kind === "sticker") {
-    inside = el("div", { class: "sticky" }, el("button", { class: "bare", "aria-label": "Play sticker", onclick: () => playSound(m.meta.sound) }, stickerBox({ ...m.meta, media: m.media })),
+    inside = el("div", { class: "sticky" }, el("button", { class: "bare", "aria-label": "Play sticker", onclick: () => playSound(m.meta.sound) }, stickerBox({ ...m.meta, media: m.media, meta: m.meta })),
       !m.mine && !m.meta.pack && el("button", { class: "plain", onclick: doing(async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }) }, "Save"));
   } else if (m.kind === "video") inside = videoBox(m);
   else if (m.kind === "file") inside = el("button", { class: "doc", onclick: doing(() => saveFile(m)) }, icon("file"), el("span", { class: "grow" }, el("span", { class: "title" }, m.meta.name), el("span", { class: "note" }, `${Media.sizeWords(m.meta.size)}. ${isIPhone || isAndroid ? "Tap" : "Click"} to save`)));
@@ -595,7 +611,7 @@ function chatScreen() {
   const c = conv(view.id);
   if (chatUi?.id === c.id && mainBox.contains(chatUi.list)) return chatUi.update();
 
-  const list = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), readLine = el("p", { class: "readline" }), pinBar = el("div", { class: "pinbar", hidden: true }), about = el("div", { class: "about-bar", hidden: true }), people = el("div", { class: "people-pick", hidden: true }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, readLine, typing));
+  const list = el("ol", { class: "msgs" }), outbox = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), readLine = el("p", { class: "readline" }), pinBar = el("div", { class: "pinbar", hidden: true }), about = el("div", { class: "about-bar", hidden: true }), people = el("div", { class: "people-pick", hidden: true }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, readLine, outbox, typing));
   const input = el("textarea", { rows: 1, maxLength: 1000, placeholder: "Message", "aria-label": "Message" });
   input.value = drafts.get(c.id) || "";
   const sendButton = el("button", { class: "talk" });
@@ -636,6 +652,7 @@ function chatScreen() {
     }
     // Messages sent close together read as one block.
     want.forEach(([k, , m], i) => { const p = want[i - 1]?.[2]; if (m) shown.get(k).classList.toggle("cont", !!p && p.from === m.from && !["buzz", "notify", "call", "info"].includes(p.kind) && new Date(m.at) - new Date(p.at) < 180000); });
+    for (const li of [...outbox.children]) if (all.some((m) => m.mine && m.id > li.at && m.message === li.text)) li.remove();
     const last = all.filter((m) => m.mine && !["info", "call"].includes(m.kind)).at(-1), who = last && last.id === all.filter((m) => m.kind !== "info").at(-1)?.id ? seenBy(last) : [];
     readLine.textContent = !who.length ? "" : c.kind === "direct" ? "Seen" : who.length === now.people.length - 1 ? "Seen by everyone" : `Seen by ${who.length}`;
     paintPins(now);
@@ -738,17 +755,29 @@ function chatScreen() {
     input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
     drafts.set(c.id, input.value);
   }
+  // Your message shows at once and goes out behind it, one at a time.
+  function post(message, fields) {
+    const word = el("time", {}, "Sending"), li = el("li", { class: "msg mine text going" }, message, word), at = Math.max(0, ...(threads.get(c.id)?.keys() || []));
+    Object.assign(li, { text: message, at });
+    outbox.append(li); bottom();
+    const go = () => {
+      word.textContent = "Sending"; li.classList.remove("failed"); li.onclick = null;
+      sending = sending.then(() => api("send", { group: c.id, kind: "text", message, ...fields })).then(() => { li.remove(); if (chatUi?.id === c.id) { chatUi.update(); } }).catch((e) => {
+        li.classList.add("failed"); word.textContent = "Not sent. Tap to try again"; li.onclick = go; toast(e.message);
+        if (!li.isConnected && !drafts.get(c.id)) drafts.set(c.id, message);
+      });
+    };
+    go();
+  }
   const sendText = async () => {
     const message = input.value.trim();
     if (!message || sendButton.disabled) return;
+    if (!changing) { post(message, { ...named(message), ...(answering ? { reply: answering.id } : {}) }); return cleared(); }
     sendButton.disabled = true;
-    try {
-      if (changing) { await api("edit", { id: changing.id, message }); update(); }
-      else await send({ kind: "text", message, ...named(message), ...(answering ? { reply: answering.id } : {}) });
-      input.value = ""; answering = changing = null; aboutBar(); people.hidden = true; buttons();
-    } catch (e) { toast(e.message); }
+    try { await api("edit", { id: changing.id, message }); update(); cleared(); } catch (e) { toast(e.message); }
     sendButton.disabled = false;
   };
+  function cleared() { input.value = ""; answering = changing = null; aboutBar(); people.hidden = true; buttons(); }
   const ring = (kind, urgent = false) => doing(async () => {
     if (conv(c.id).people.length < 2) { go("info", { id: c.id }); throw new Error("Invite someone first."); }
     const message = input.value.trim();
@@ -883,25 +912,7 @@ function openSheet(title, ...kids) {
 }
 sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
 
-// ---------- stickers ----------
-function stickerSheet(send) {
-  const pick = (s, sound) => doing(async () => { sheet.close(); playSound(sound); await send(s); });
-  openSheet("Stickers",
-    el("section", {}, el("h3", {}, "Yours"), el("div", { class: "grid" },
-      el("button", { class: "make", onclick: () => { sheet.close(); go("maker", { back: view }); } }, icon("plus"), "Make"),
-      data.stickers.map((s) => el("button", { class: "bare", "aria-label": "Send sticker", onclick: pick({ sticker: s.id }, s.sound) }, stickerBox(s, 72)))),
-      data.stickers.length > 0 && el("button", { class: "plain", onclick: () => { sheet.close(); go("mystickers", { back: view }); } }, "Delete some")),
-    el("section", {}, el("h3", {}, "Starter pack"), el("div", { class: "grid" }, PACK.map(([pack, motion, sound]) =>
-      el("button", { class: "bare", "aria-label": pack.replace(/-/g, " "), onclick: pick({ pack, motion, sound }, sound) }, stickerBox({ pack, motion }, 64))))),
-    el("section", {}, el("h3", {}, "Find more"), el("p", { class: "note" }, "Free pictures you can use. Save one to your phone, then tap Make."),
-      STICKER_SITES.map(([name, url, about]) => el("a", { class: "row", href: url, target: "_blank", rel: "noopener noreferrer" }, row(null, name, about)))));
-}
-function myStickersScreen() {
-  const back = view.back;
-  page("Your stickers", { back: () => go(back.name, back) }, data.stickers.length ? el("div", { class: "grid big" }, data.stickers.map((s) => el("div", { class: "tile-s" }, stickerBox(s, 96),
-    el("button", { class: "plain stop", onclick: sure("Tap again", async () => { await api("sticker_delete", { sticker: s.id }); render(); }) }, "Delete")))) : el("p", { class: "empty" }, "No stickers left."));
-}
-
+// ---------- pictures ----------
 function choices(options, chosen, pick) {
   const box = el("div", { style: `--n:${Object.keys(options).length === 5 ? 5 : 4}`, class: `pick ${Object.keys(options).length > 4 ? "many" : ""}` }), all = Object.entries(options).map(([k, name]) => el("button", { type: "button", onclick: () => { set(k); pick(k); } }, name));
   const set = (v) => Object.keys(options).forEach((k, i) => all[i].setAttribute("aria-pressed", String(k === v)));
@@ -931,29 +942,6 @@ function cropArea(area, shapes, changed) {
   const buttons = el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(async () => use(await Media.pick())) }, "Choose picture"),
     navigator.clipboard?.read && el("button", { class: "wide", onclick: doing(async () => use(await Media.paste())) }, "Paste"));
   return { buttons, ready: () => !!(crop || gif), result: async () => gif || crop.result(), preview: () => gif ? URL.createObjectURL(gif) : null };
-}
-
-function makerScreen() {
-  const back = view.back, area = el("div", { class: "area" }), next = el("div", { hidden: true });
-  let motion = "bounce", sound = "", clip = null;
-  const sample = el("img", { alt: "Preview" }), hear = el("button", { class: "wide", type: "button" }, "Hold to record a sound");
-  const pic = cropArea(area, { square: "Square", circle: "Circle", draw: "Cut out" }, () => { next.hidden = false; });
-  const show = async () => {
-    try { sample.src = pic.preview() || URL.createObjectURL(await pic.result()); sample.className = `m-${motion}`; if (clip) new Audio(URL.createObjectURL(clip.blob)).play(); else Sounds.play(sound); }
-    catch (e) { toast(e.message); }
-  };
-  holdToTalk(hear, () => true, async (c) => { clip = { ...c }; sound = ""; hear.textContent = `Recorded ${c.seconds} s. Hold to record again`; });
-  hear.addEventListener("talk", ({ detail }) => { if (detail === "live") hear.textContent = "Recording. Let go to stop"; });
-  next.append(el("h2", {}, "Movement"), choices(MOTIONS, motion, (m) => { motion = m; show(); }),
-    el("h2", {}, "Sound"), choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, sound, (s) => { sound = s; clip = null; hear.textContent = "Hold to record a sound"; Sounds.play(s); }), hear,
-    el("div", { class: "sample" }, sample), el("button", { class: "wide", onclick: show }, "Preview"),
-    el("button", { class: "main", onclick: doing(async () => {
-      const media = await upload(await pic.result());
-      await api("sticker_add", { media, motion, sound: clip ? await upload(clip.blob) : sound });
-      toast("Sticker saved"); go(back.name, back);
-    }) }, "Save sticker"));
-  page("Make a sticker", { back: () => go(back.name, back) }, pic.buttons,
-    el("p", { class: "note" }, isIPhone ? "On iPhone you can hold your finger on a person or pet in Photos, tap Copy, then tap Paste here." : "Use a photo, a drawing or a GIF. GIFs keep moving."), area, next);
 }
 
 // ---------- settings ----------
@@ -1042,15 +1030,15 @@ const PART = {
   },
   sounds: () => [
     soundCheck(),
-    el("h2", {}, "Buzz sound"), el("p", { class: "note" }, host ? "Plays when a friend buzzes you." : "Plays while Roger is open. When it's closed, your phone uses its own sound."),
-    choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, store.get("sound") ?? "radio", (s) => { store.set("sound", s); Sounds.play(s); paintSide(); }),
+    el("h2", {}, "Sounds"), soundRow("ring"), soundRow("buzz"), host && soundRow("msg"),
+    el("p", { class: "note" }, host ? "" : "These play while Roger is open. When it's closed, your phone uses its own sound."),
     el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Play voice clips straight away"), el("span", { class: "note" }, "In the chat you have open")),
       el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") })),
   ],
   devices: () => [
     installPrompt && line(isAndroid ? "Install Roger" : "Install Roger on this computer", "", el("button", { class: "small", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, "Install")),
     !host && line("Use on a computer", "The same friends and chats in Roger for Windows", el("button", { class: "small", onclick: () => go("computer") }, "Get a code")),
-    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
+    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); lastOut = null; store.set("last", null); store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
     host && el("p", { class: "note" }, "If you only use Roger here, signing out loses your account. Connect your phone first."),
   ],
   privacy: () => [
@@ -1126,7 +1114,7 @@ function deleteScreen() {
     if (Calls.busy) throw new Error("Finish your call first.");
     await api("delete_account", { sure: true });
     try { await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription().then((s) => s?.unsubscribe()); } catch { /* the server has already forgotten this phone */ }
-    ["token", "tz", "invite", "step"].forEach((k) => store.set(k, null)); Files.clear();
+    lastOut = null; ["token", "tz", "invite", "step", "last"].forEach((k) => store.set(k, null)); Files.clear();
     data = null; threads.clear(); drafts.clear(); urls.clear(); view = { name: "home" };
     saidHere = false; render(); toast("Your account is deleted");
   };
@@ -1154,7 +1142,7 @@ function render() {
   if (view.name !== "chat") chatUi = null;
   paintSide();
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen, editgroup: editGroupScreen,
-    maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
+    maker: makerScreen, words: wordsScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
   const unread = unreadAll();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
 }
@@ -1163,7 +1151,7 @@ function render() {
 // Screens that hold something half done must not be redrawn by a refresh.
 const redrawable = () => !store.get("step") && ["home", "friends", "chat"].includes(view.name) && !sheet.open;
 let refreshing = false, again = false;
-async function refresh(evenHidden = false) {
+async function refresh(evenHidden = false, given = null) {
   if (!store.get("token") || (document.hidden && evenHidden !== true)) return;
   if (refreshing) { again = true; return; }
   refreshing = true;
@@ -1171,7 +1159,10 @@ async function refresh(evenHidden = false) {
     const key = () => JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me, data?.presence, data?.typing, data?.calls]), before = key(), open = view.name === "chat" && !document.hidden ? view.id : undefined;
     const known = open && new Set(threads.get(open)?.keys());
     const first = open && !threads.has(open);
-    await api("state", { open });
+    // The answer that brought the news may hold everything already, unless something newer was sent meanwhile.
+    const newest = (id) => Math.max(0, ...(threads.get(id)?.keys() || []));
+    if (given && given.open === open && !(open && newest(open) > (given.messages?.at(-1)?.id ?? 0))) absorb(given, {});
+    else await api("state", { open });
     if (open && view.id === open && !conv(open)) { threads.delete(open); view = { name: "home" }; render(); toast("You're no longer in that chat."); }
     else if (open && view.id === open) {
       const fresh = first ? [] : [...threads.get(open).values()].filter((m) => !known.has(m.id) && !m.mine);
@@ -1194,12 +1185,20 @@ function arrived(list) {
   else if (m.kind === "voice" && store.get("autoplay") !== "no" && link(m.media)) Sounds.playUrl(link(m.media)).catch(() => {});
 }
 
+let old = false;            // showing what was kept from last time
 async function start() {
+  try {
+    const last = store.get("token") && !data && JSON.parse(store.get("last") || "null");
+    if (last && Date.now() - last.at < 18 * 3600e3) {
+      for (const [k, u] of Object.entries(last.links)) urls.set(k, u);
+      data = { ...last.out, presence: {}, typing: [], calls: [] }; old = true;
+    }
+  } catch { store.set("last", null); }
   render();
   await Promise.race([Files.ready, new Promise((r) => setTimeout(r, 1500))]);
   await refresh();
   if (!data) return;
-  render();
+  if (!old || redrawable()) render();
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (tz && store.get("tz") !== tz) { await api("settings", { tz }); store.set("tz", tz); }
@@ -1229,7 +1228,7 @@ async function listen() {
     const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 45000);
     hearNow = () => stop.abort();
     try {
-      const out = await api("wait", { since, requests, ...(document.hidden ? {} : { pulse }) }, stop.signal);
+      const out = await api("wait", { since, requests, ...(document.hidden ? {} : { pulse, full: true, open: view.name === "chat" ? view.id : undefined }) }, stop.signal);
       if (token !== store.get("token")) continue;
       const first = since === null, asked = !first && out.requests > requests;
       const changed = !first && (out.latest > since || out.requests !== requests || out.pulse !== pulse);
@@ -1238,10 +1237,10 @@ async function listen() {
         if (asked && out.asker) tell({ kind: "friend", from: out.asker });
         for (const d of out.news) {
           if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(store.get("sound") ?? "radio"), i * 900);
-          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) tell(d);
+          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) { tell(d); if (!["buzz", "call", "notify"].includes(d.kind)) Sounds.play(store.get("msgsound") ?? ""); }
         }
       } else if (!data?.me.subscribed && out.news.some((d) => d.kind === "buzz")) Sounds.play(store.get("sound") ?? "radio"); // no push here, so make the sound ourselves
-      if (changed || first) refresh(out.news.some((d) => d.kind === "call"));
+      if (changed || first) refresh(out.news.some((d) => d.kind === "call"), out.state);
     } catch { await pause(document.hidden || stop.signal.aborted ? 300 : 5000); }
     clearTimeout(limit);
   }

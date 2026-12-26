@@ -4,8 +4,8 @@
 // ---------- asking for the microphone and camera ----------
 // Always through here, so a "no" gets help that fits the device instead of a dead end.
 const savedDevice = (kind) => store.get(kind) ? { deviceId: { ideal: store.get(kind) } } : {};
-const micWish = () => ({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...savedDevice("mic") });
-const camWish = (front = true) => ({ width: { ideal: 1280 }, height: { ideal: 720 }, ...(device === "phone" ? { facingMode: front ? "user" : "environment" } : savedDevice("cam")) });
+const micWish = () => ({ echoCancellation: true, noiseSuppression: store.get("noise") !== "no", autoGainControl: true, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 }, ...savedDevice("mic") });
+const camWish = (front = true) => ({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, ...(device === "phone" ? { facingMode: front ? "user" : "environment" } : savedDevice("cam")) });
 async function openMedia(wish) {
   const what = wish.audio ? "microphone" : "camera";
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the microphone or camera.");
@@ -77,7 +77,7 @@ function devicePanel(changed = () => {}) {
       return line(title, "", pickList(title, Object.fromEntries(list.map((d) => [d.deviceId, d.label.replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "")])), now, (v) => { store.set(key, v); if (key !== "speaker") open().catch((e) => mediaTrouble(e, open)); }));
     };
     picks.replaceChildren(pickOne("audioinput", "mic", "Microphone"), pickOne("videoinput", "cam", "Camera"), "setSinkId" in HTMLMediaElement.prototype ? pickOne("audiooutput", "speaker", "Speaker") : "",
-      line("Sound", "Plays a short ring", el("button", { class: "small soft", type: "button", onclick: () => Sounds.ring() }, "Test")));
+      line("Sound", "Plays a short ring", el("button", { class: "small soft", type: "button", onclick: () => Sounds.ring(undefined, true) }, "Test")));
     changed(true);
   }
   box.open = open; box.stop = stop;

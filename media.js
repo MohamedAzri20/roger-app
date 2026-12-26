@@ -171,6 +171,26 @@ const Media = (() => {
     return new Blob([v], { type: "audio/wav" });
   }
 
+  // Any sound the browser can open, cut to length and made small enough to keep or send.
+  async function toWav(blob, most, rate) {
+    let full;
+    try { full = await Sounds.audio().decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error("That sound couldn't be opened. Try an MP3 or WAV file."); }
+    const seconds = Math.min(most, full.duration), off = new OfflineAudioContext(1, Math.max(1, Math.ceil(seconds * rate)), rate);
+    const s = off.createBufferSource(), g = off.createGain(); s.buffer = full; s.connect(g).connect(off.destination);
+    if (full.duration > most) { g.gain.setValueAtTime(1, most - .4); g.gain.linearRampToValueAtTime(0, most); }
+    s.start();
+    const out = await off.startRendering();
+    return { blob: wav(out.getChannelData(0), rate), seconds: Math.max(1, Math.round(seconds)) };
+  }
+  function pickSound() {
+    return new Promise((ok) => {
+      const i = document.createElement("input");
+      i.type = "file"; i.accept = "audio/*,.mp3,.m4a,.wav,.ogg,.aac"; i.hidden = true;
+      i.onchange = () => { ok(i.files[0] || null); i.remove(); };
+      i.oncancel = () => { ok(null); i.remove(); };
+      document.body.append(i); i.click();
+    });
+  }
   async function record() {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("This browser can't record sound.");
     const stream = await openMedia({ audio: micWish() });
@@ -188,14 +208,10 @@ const Media = (() => {
       async stop() {
         await close();
         if (Date.now() - began < 500) return null;
-        const full = await Sounds.audio().decodeAudioData(await new Blob(parts, { type: rec.mimeType }).arrayBuffer());
-        const rate = 16000, off = new OfflineAudioContext(1, Math.max(1, Math.ceil(full.duration * rate)), rate);
-        const s = off.createBufferSource(); s.buffer = full; s.connect(off.destination); s.start();
-        const out = await off.startRendering();
-        return { blob: wav(out.getChannelData(0), rate), seconds: Math.max(1, Math.round(full.duration)) };
+        return toWav(new Blob(parts, { type: rec.mimeType }), 31, 24000);
       },
     };
   }
 
-  return { pick, pickMany, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
+  return { pick, pickMany, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
 })();
