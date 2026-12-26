@@ -21,13 +21,14 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 5;         // raise together with version.json when the screens change
+const SCREENS = 6;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
 let skipInstall = false, skipPush = false, installPrompt = null;
 const threads = new Map(); // conversation id -> Map of message id -> message
 const drafts = new Map();
+const readBy = new Map();  // conversation id -> { person: last message they read }
 const urls = new Map();    // private file -> { url, until }
 let chatUi = null;         // the open chat's live parts
 
@@ -48,7 +49,7 @@ const ICONS = {
   buzz: "M9 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4",
   bell: "M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20.500h4", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3",
   photo: "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8.500 10.500h.01M4 18l5.500-4.500 3 2.500 3.500-3.500 4.500 4",
-  phone: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z", end: "M3 14c0-5 18-5 18 0v1.500a1 1 0 0 1-1.200 1l-3.600-.8a1 1 0 0 1-.8-1v-2a13 13 0 0 0-6.800 0v2a1 1 0 0 1-.8 1l-3.600.8a1 1 0 0 1-1.200-1z",
+  phone: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z", close: "M6 6l12 12M18 6L6 18", end: "M3 14c0-5 18-5 18 0v1.500a1 1 0 0 1-1.200 1l-3.600-.8a1 1 0 0 1-.8-1v-2a13 13 0 0 0-6.800 0v2a1 1 0 0 1-.8 1l-3.600.8a1 1 0 0 1-1.200-1z",
   video: "M5 6h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3zM16 11l6-3.500v9L16 13", screen: "M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 21h8M12 7.500v6M9.500 10L12 7.500 14.500 10",
   micoff: "M9 9v2a3 3 0 0 0 5 2.200M15 9.500V6a3 3 0 0 0-5.700-1.300M5.500 11.500a6.500 6.500 0 0 0 11 4.700M18.500 11.500c0 .7-.1 1.300-.3 2M12 18v3M4 4l16 16", flip: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4",
   full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", down: "M6 9l6 6 6-6", chats: "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-5 4v-4H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z",
@@ -57,6 +58,7 @@ const ICONS = {
   palette: "M12 3a9 9 0 0 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11h.01M10.500 7.500h.01M15 7.800h.01", moon: "M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z",
   sound: "M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", laptop: "M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2 19h20", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
   refresh: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4", check: "M5 12.500l4.500 4.500L19 7.500", next: "M9 5l7 7-7 7",
+  attach: "M20 11.500l-8 8a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.700 17.200a1.700 1.700 0 0 1-2.400-2.400L15 7", file: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5M8.500 13h7M8.500 17h5", pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6", smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.500 10h.01M15.500 10h.01M8.500 14.500c1.800 2.300 5.200 2.300 7 0",
   sticker: "M12 3a9 9 0 1 0 9 9c-5 0-9-4-9-9zM12 3c1 5 4 8 9 9M8.500 14.500c1 1.500 3 2 4.500 1.500",
 };
 function icon(name) {
@@ -120,6 +122,7 @@ async function api(action, fields = {}, stop) {
   if (out.token) store.set("token", out.token);
   if (action === "block") threads.clear(); // what may be shown has changed, so load the chats again
   if (out.convs) { data = out; Calls.sync(out.calls || []); }
+  if (out.reads) readBy.set(out.open, out.reads);
   if (out.messages) {
     if (!threads.has(out.open)) threads.set(out.open, new Map());
     const t = threads.get(out.open);
@@ -181,10 +184,10 @@ function when(iso) {
 // ---------- who is around ----------
 const statusOf = (id) => data?.presence?.[id];
 const span = (from) => { const m = Math.max(0, Math.floor((Date.now() - new Date(from)) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} ${m < 120 ? "hour" : "hours"}` : `${Math.floor(m / 1440)} ${m < 2880 ? "day" : "days"}`; };
-function statusWords(s, long) {
+function statusWords(s) {
   if (!s) return "";
   if (s.s === "call") { const t = span(s.since); return t === "just now" ? "In a call" : `In a call, ${t}`; }
-  if (s.s === "on") return long ? `Online on ${s.on === "computer" ? "a computer" : "a phone"}` : "Online";
+  if (s.s === "on") return "Online";
   if (!s.at) return "Offline";
   const t = span(s.at);
   return t === "just now" ? "Here just now" : `Here ${t} ago`;
@@ -255,9 +258,9 @@ function installScreen() {
 }
 function nameScreen() {
   const input = el("input", { type: "text", id: "name", maxLength: 24, autocomplete: "given-name", required: true });
-  setup(logo(), el("h1", {}, "What should people call you?"),
-    el("form", { onsubmit: doing(async () => { await api("register", { name: input.value }); render(); }) },
-      el("label", { for: "name" }, "Your name"), input, el("button", { class: "main" }, "Continue")),
+  setup(logo(), el("h1", {}, "Welcome to Roger"), el("p", {}, "Chat, call and buzz your friends."),
+    el("form", { onsubmit: doing(async () => { await api("register", { name: input.value }); store.set("step", "sound"); render(); }) },
+      el("label", { for: "name" }, "What should people call you?"), input, el("button", { class: "main" }, "Continue")),
     host && el("button", { class: "plain", onclick: linkScreen }, "I already use Roger on my phone"));
 }
 // Connects this computer to the account on the phone.
@@ -265,7 +268,7 @@ function linkScreen() {
   const input = el("input", { type: "text", id: "link", autocomplete: "off", placeholder: "ABCDE-FGHJK", maxLength: 14, required: true });
   setup(logo(), el("h1", {}, "Use your phone's account"),
     el("ol", { class: "steps" }, el("li", {}, "Open Roger on your phone"), el("li", {}, "Go to Settings, then Use on a computer"), el("li", {}, "Type the code it shows here")),
-    el("form", { onsubmit: doing(async () => { await api("link", { code: input.value }); view = { name: "home" }; render(); }) },
+    el("form", { onsubmit: doing(async () => { await api("link", { code: input.value }); store.set("step", "sound"); view = { name: "home" }; render(); }) },
       el("label", { for: "link" }, "Code from your phone"), input, el("button", { class: "main" }, "Connect")),
     el("button", { class: "plain", onclick: () => render() }, "Back"));
 }
@@ -292,11 +295,11 @@ let sideUi = null, search = "";
 const chatRow = (c) => {
   const typing = typingWords(c), s = c.kind === "direct" && statusOf(c.friend), call = (data.calls || []).find((x) => x.group === c.id);
   const note = typing || (call && c.kind === "group" ? "Call going on" : s?.s === "call" ? statusWords(s) : lastLine(c));
-  return el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
+  return hold(el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
     seen(personOf(c), 44), el("span", { class: "grow" }, el("span", { class: "title" }, c.name), el("span", { class: `note ${typing ? "good" : note !== lastLine(c) ? "busy" : ""}` }, note)),
-    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), badge(c.unread)));
+    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), c.pinned || c.unread ? el("span", { class: "marks" }, c.pinned && icon("pin"), badge(c.unread)) : "")), () => chatMenu(c));
 };
-const hereStrip = () => { const list = around(); return list.length > 0 && el("div", { class: "strip" }, list.map((c) => el("button", { onclick: () => go("chat", { id: c.id }), title: statusWords(statusOf(c.friend), true) }, seen(personOf(c), wide() ? 50 : 62), el("span", {}, c.name)))); };
+const hereStrip = () => { const list = around(); return list.length > 0 && el("div", { class: "strip" }, list.map((c) => hold(el("button", { onclick: () => go("chat", { id: c.id }), title: statusWords(statusOf(c.friend)) }, seen(personOf(c), wide() ? 50 : 62), el("span", {}, c.name)), () => chatMenu(c)))); };
 
 // ---------- the bar across the top of the window ----------
 // Shows a call you could join. In the Windows app it also holds the window's own buttons.
@@ -326,7 +329,7 @@ function paintSide() {
     sideUi.settings = el("div", { class: "column" });
     side.replaceChildren(sideUi.rail, sideUi.chats);
   }
-  const at = { chat: "home", walkie: "home", info: "home", home: "home", friends: "friends", add: "friends", newgroup: "friends" }[view.name] || "settings";
+  const at = { chat: "home", walkie: "home", info: "home", editgroup: "home", home: "home", friends: "friends", add: "friends", newgroup: "friends" }[view.name] || "settings";
   sideUi.rail.replaceChildren(...TABS().map(([name, label, pic, n]) => el("button", { "aria-current": at === name ? "page" : false, title: label, "aria-label": label, onclick: () => go(name) }, icon(pic), badge(n))),
     el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 38)));
   const column = at === "settings" ? sideUi.settings : sideUi.chats;
@@ -348,7 +351,8 @@ function callWords(m) {
 function lastLine(c) {
   const m = c.last;
   if (!m) return c.kind === "direct" ? "Say hello" : `${c.people.length} ${c.people.length === 1 ? "person" : "people"}`;
-  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker", call: callWords(m) }[m.kind];
+  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker", call: callWords(m), poll: `Poll: ${m.message}`, video: "Video", file: m.meta.name }[m.kind];
+  if (m.kind === "info") return infoWords(m);
   return m.mine ? `You: ${text}` : c.kind === "group" ? `${m.name}: ${text}` : text;
 }
 
@@ -371,34 +375,37 @@ function friendsScreen() {
     data.requests.length > 0 && el("section", {}, el("h2", {}, "Requests"), data.requests.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "Wants to be friends",
       el("button", { class: "plain", onclick: doing(async () => { await api("decline", { person: p.id }); render(); }) }, "Decline"),
       el("button", { class: "small", onclick: doing(async () => { const { show } = await api("accept", { person: p.id }); toast(`You and ${p.name} are friends`); go("chat", { id: show }); }) }, "Accept"))))),
-    list.length ? el("div", { class: "list" }, list.map((c) => el("button", { class: "row", onclick: () => go("chat", { id: c.id }) },
-      row(seen(personOf(c), 46), c.name, [statusWords(statusOf(c.friend), true), c.muted ? "muted" : !c.people.find((p) => !p.me)?.reachable && "can't be buzzed"].filter(Boolean).join(", ") || "Friend")))) :
+    list.length ? el("div", { class: "list" }, list.map((c) => hold(el("button", { class: "row", onclick: () => go("chat", { id: c.id }) },
+      row(seen(personOf(c), 46), c.name, [statusWords(statusOf(c.friend)), c.muted ? "muted" : !c.people.find((p) => !p.me)?.reachable && "can't be buzzed"].filter(Boolean).join(", ") || "Friend")), () => chatMenu(c)))) :
       !data.requests.length && el("div", { class: "empty" }, el("p", {}, "No friends yet. Send someone your code, or type in theirs."), el("button", { class: "main", onclick: () => go("add") }, "Add a friend")),
     list.length > 0 && el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group"),
     data.sent.length > 0 && el("section", {}, el("h2", {}, "Waiting for an answer"), data.sent.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "Request sent",
       el("button", { class: "plain", onclick: doing(async () => { await api("decline", { person: p.id }); render(); }) }, "Cancel"))))));
 }
 
+async function addByCode(value) {
+  const raw = value.toUpperCase().replace(/[^A-Z0-9]/g, ""), i = invite();
+  // Group codes are 8 characters; friend codes can be too. Try the friend first, then the group.
+  try { if (i === "G" + raw) throw new Error(""); return await api("befriend", { code: raw }); }
+  catch (e) {
+    if (raw.length !== 8 || (e.message && !e.message.startsWith("Nobody"))) throw e;
+    try { return await api("join", { code: raw }); } catch (e2) { throw new Error(e2.message.startsWith("No group") ? "Nobody has that code. Check it with your friend." : e2.message); }
+  }
+}
 function addScreen() {
   const i = invite(), input = el("input", { type: "text", id: "code", autocomplete: "off", autocapitalize: "characters", placeholder: "NAME-12345", maxLength: 16, required: true });
   if (i) input.value = i[0] === "F" ? prettyFriend(i.slice(1)) : prettyGroup(i.slice(1));
   const add = doing(async () => {
-    const raw = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    let out;
-    // Group codes are 8 characters; friend codes can be too. Try the friend first, then the group.
-    try { if (i === "G" + raw) throw new Error(""); out = await api("befriend", { code: raw }); }
-    catch (e) {
-      if (raw.length !== 8 || (e.message && !e.message.startsWith("Nobody"))) throw e;
-      try { out = await api("join", { code: raw }); } catch (e2) { throw new Error(e2.message.startsWith("No group") ? "Nobody has that code. Check it with your friend." : e2.message); }
-    }
+    const out = await addByCode(input.value);
     invite("");
     if (out.show) return go("chat", { id: out.show });
+    if (out.waiting) { toast(`You asked to join ${out.waiting}. An admin has to let you in.`); return go("friends"); }
     toast("Request sent. You're friends once they accept.");
     go("friends");
   });
   page("Add a friend", { back: () => { invite(""); go("friends"); } },
     el("section", { class: "mycode" }, el("p", {}, "Your code"), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "It works from anywhere, on any phone."),
-      el("button", { class: "main", onclick: doing(() => share(`Add me on Roger. My code is ${prettyFriend(data.me.code)}`, `${here()}?friend=${data.me.code}`)) }, "Send my link")),
+      el("button", { class: "main", onclick: doing(() => share(`Add me on Roger. My code is ${prettyFriend(data.me.code)}`, `${here()}?friend=${data.me.code}`)) }, "Send my link"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "Show my QR code")),
     el("form", { onsubmit: add }, el("label", { for: "code" }, "Got a code from a friend or group?"), input, el("button", { class: "main" }, "Add")),
     el("p", { class: "note" }, "Friends have to accept first. Only friends and people in your groups can buzz you."),
     el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group instead"));
@@ -440,32 +447,106 @@ function voiceBox(m) {
   return el("div", { class: "voice" }, b, el("span", { class: "track" }, bar), el("span", {}, `0:${String(m.meta.seconds).padStart(2, "0")}`));
 }
 
-function bubble(m, group) {
-  const li = makeBubble(m, group);
-  if (m.kind !== "call") {
-    li.addEventListener("contextmenu", (e) => { if (String(getSelection())) return; e.preventDefault(); openMenu(m, e.clientX, e.clientY); });
-    // iPhones have no right click, so holding a message opens the same menu.
-    let timer;
-    li.addEventListener("touchstart", (e) => { const t = e.touches[0]; timer = setTimeout(() => openMenu(m, t.clientX, t.clientY), 480); }, { passive: true });
-    for (const ev of ["touchend", "touchmove", "touchcancel"]) li.addEventListener(ev, () => clearTimeout(timer), { passive: true });
+// Opens a menu with a right click, or by holding a finger down. items() is asked for when it opens.
+function hold(node, items, top) {
+  let timer, from, opened = false;
+  const open = (x, y) => showMenu(x, y, items(), top?.());
+  node.addEventListener("contextmenu", (e) => { if (String(getSelection())) return; e.preventDefault(); e.stopPropagation(); clearTimeout(timer); open(e.clientX, e.clientY); });
+  // iPhones have no right click event, so the wait is timed here.
+  if (isIPhone) {
+    node.addEventListener("touchstart", (e) => { from = e.touches[0]; opened = false; clearTimeout(timer); timer = setTimeout(() => { opened = true; open(from.clientX, from.clientY); }, 450); }, { passive: true });
+    node.addEventListener("touchmove", (e) => { const t = e.touches[0]; if (Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 10) clearTimeout(timer); }, { passive: true });
+    for (const ev of ["touchend", "touchcancel"]) node.addEventListener(ev, (e) => { clearTimeout(timer); if (opened && e.cancelable) e.preventDefault(); });
   }
-  return li;
+  return node;
 }
-function showMenu(x, y, list) {
+function showMenu(x, y, list, top) {
   const items = list.filter(Boolean).map(([label, run, cls = ""]) => el("button", { role: "menuitem", class: cls, onclick: doing(async () => { closeMenu(); await run(); }) }, label));
-  if (!items.length) return;
-  menu.replaceChildren(...items);
+  if (!items.length && !top) return;
+  menu.replaceChildren(...(top ? [top] : []), ...items);
   menu.hidden = false;
   const w = menu.offsetWidth, h = menu.offsetHeight;
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
-  menu.style.top = `${y + h + 8 > innerHeight ? Math.max(8, y - h) : y}px`;
-  items[0].focus({ preventScroll: true });
+  menu.style.top = `${Math.max(8, y + h + 8 > innerHeight ? innerHeight - h - 8 : y)}px`;
+  items[0]?.focus({ preventScroll: true });
 }
-const openMenu = (m, x, y) => showMenu(x, y, [
-  m.message && ["Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }],
-  m.kind === "sticker" && !m.mine && !m.meta.pack && ["Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }],
-  m.mine && ["Delete for everyone", async () => { await api("unsend", { id: m.id }); chatUi?.update(); }, "stop"]]);
 const closeMenu = () => { menu.hidden = true; };
+
+// ---------- reactions ----------
+const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const EMOJI = "👍 👎 👌 👏 🙌 🙏 💪 🤝 👋 🤙 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 😀 😂 🤣 😊 😍 😘 😎 🤩 🥳 🤔 😐 🙄 😴 😮 😱 😢 😭 😡 🤯 🤢 🤡 👻 💀 👀 🔥 ✨ 🎉 🎂 ⭐ ✅ ❌ ❓ 🚀 ☕ 🍕 🍔 ⚽ 🏏 🎵 💸".split(" ");
+const react = async (m, emoji) => { await api("react", { id: m.id, emoji: m.reacts?.some((r) => r.mine && r.e === emoji) ? "" : emoji }); chatUi?.update(); };
+const canReact = (m) => !["call", "info"].includes(m.kind) && !conv(view.id)?.gone;
+const emojiBar = (m) => canReact(m) ? el("div", { class: "emojis" }, QUICK.map((e) => el("button", { "aria-label": `React with ${e}`, "aria-pressed": String(!!m.reacts?.some((r) => r.mine && r.e === e)), onclick: doing(async () => { closeMenu(); await react(m, e); }) }, e)),
+  el("button", { "aria-label": "More emoji", onclick: () => { closeMenu(); openSheet("React", el("div", { class: "emojis all" }, EMOJI.map((e) => el("button", { onclick: doing(async () => { sheet.close(); await react(m, e); }) }, e)))); } }, icon("plus"))) : null;
+function chips(m) {
+  if (!m.reacts?.length) return "";
+  const by = new Map();
+  m.reacts.forEach((r) => by.set(r.e, [...(by.get(r.e) || []), r]));
+  return el("div", { class: "chips" }, [...by].map(([e, who]) => el("button", { "aria-pressed": String(who.some((r) => r.mine)), title: who.map((r) => r.mine ? "You" : r.name).join(", "), "aria-label": `${e} from ${who.map((r) => r.mine ? "you" : r.name).join(", ")}`, onclick: doing(() => react(m, e)) }, e, who.length > 1 && el("b", {}, String(who.length)))));
+}
+
+// ---------- the menu on a message ----------
+const seenBy = (m) => { const c = conv(view.id), reads = readBy.get(view.id) || {}; return c ? c.people.filter((p) => !p.me && reads[p.id] >= m.id) : []; };
+function messageMenu(m) {
+  const c = conv(view.id), write = may(c, "who_writes"), plain = !["call", "info", "buzz", "notify"].includes(m.kind), file = ["photo", "video", "file"].includes(m.kind) && link(m.media);
+  if (m.kind === "info") return [];
+  const pinned = c.pins?.some((p) => p.id === m.id);
+  return [
+    write && plain && ["Reply", () => chatUi.reply(m)],
+    m.message && ["Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }],
+    m.mine && m.kind === "text" && write && Date.now() - new Date(m.at) < 900000 && ["Edit", () => chatUi.edit(m)],
+    file && [m.kind === "file" ? "Save file" : m.kind === "video" ? "Save video" : "Save picture", () => saveFile(m)],
+    m.kind === "sticker" && !m.mine && !m.meta.pack && ["Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }],
+    plain && !c.gone && may(c, "who_edits") && [pinned ? "Unpin" : "Pin", async () => { await api("pin", { id: m.id, on: !pinned }); chatUi?.update(); }],
+    c.kind === "group" && m.kind !== "call" && data.me.show_read && ["Seen by", () => { const who = seenBy(m); openSheet("Seen by", who.length ? who.map((p) => el("div", { class: "row" }, row(face(p, 40), p.name, ""))) : el("p", { class: "note" }, "Nobody yet, or they've switched this off.")); }],
+    m.kind === "poll" && (m.mine || isAdmin(c)) && !(m.meta.ends && new Date(m.meta.ends) <= new Date()) && ["End poll", async () => { await api("poll_end", { id: m.id }); chatUi?.update(); }],
+    m.kind !== "call" && (m.mine || isAdmin(c)) && ["Delete for everyone", async () => { await api("unsend", { id: m.id }); chatUi?.update(); }, "stop"]];
+}
+function bubble(m, group) {
+  const li = makeBubble(m, group);
+  if (m.kind === "info") return li;
+  hold(li, () => messageMenu(m), () => emojiBar(m));
+  if (li.classList.contains("msg")) {
+    const b = el("button", { class: "opts", "aria-label": "Message options", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, messageMenu(m), emojiBar(m)); } }, icon("smile"));
+    li.append(b);
+    if (canReact(m)) li.addEventListener("dblclick", (e) => { if (e.target.closest("button, a, video, .stick")) return; getSelection().removeAllRanges(); if (may(conv(view.id), "who_writes")) chatUi.reply(m); });
+  }
+  return li;
+}
+
+// ---------- files ----------
+const kept = new Map();
+// iPhones save through the share sheet; everything else downloads.
+async function saveFile(m) {
+  const name = m.meta.name || `Roger ${new Date(m.at).toISOString().slice(0, 10)}.${m.media.split(".").pop()}`;
+  if (!kept.has(m.media)) {
+    toast("Getting the file");
+    const r = await fetch(link(m.media)).catch(() => null);
+    if (!r?.ok) throw new Error("That file isn't available any more.");
+    kept.clear(); kept.set(m.media, await r.blob());
+  }
+  const blob = kept.get(m.media), file = new File([blob], name, { type: blob.type });
+  if (isIPhone && navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); }
+    catch (e) { if (e.name === "NotAllowedError") return toast("It's ready. Choose Save once more."); if (e.name === "AbortError") return; }
+  }
+  const a = el("a", { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Text with links you can click and names that stand out. Everything goes in as text, never as code.
+function rich(m) {
+  const names = conv(view.id)?.kind === "group" ? conv(view.id).people.map((p) => p.name).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : [];
+  const cut = new RegExp(`(https?://[^\\s<>"]+[^\\s<>".,;:!?)\\]])${names.length ? `|(@(?:${names.join("|")}|all)(?![\\p{L}\\p{N}]))` : ""}`, "giu"), out = [];
+  let at = 0;
+  for (const x of m.message.matchAll(cut)) {
+    out.push(m.message.slice(at, x.index), x[1] ? el("a", { href: x[1], target: "_blank", rel: "noopener noreferrer" }, x[1]) : el("b", { class: "at" }, x[0]));
+    at = x.index + x[0].length;
+  }
+  return el("p", {}, ...out, m.message.slice(at));
+}
+const shortOf = (m) => m.kind === "text" ? m.message : { photo: "Photo", video: "Video", voice: "Voice clip", sticker: "Sticker", file: m.meta?.name || "File", poll: `Poll: ${m.message}` }[m.kind] || m.message || "Message";
 addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(); });
 
 function makeBubble(m, group) {
@@ -475,26 +556,32 @@ function makeBubble(m, group) {
     return el("li", { class: `event call ${missed ? "hot" : ""}` }, icon(m.meta.video ? "video" : "phone"), group && !m.mine ? `${m.name}: ${callWords(m)}` : callWords(m), time,
       live ? live.id !== Calls.call && el("button", { class: "small", onclick: () => Calls.join(live) }, "Join") : missed && el("button", { class: "small", onclick: () => Calls.start(view.id, m.meta.video) }, "Call back"));
   }
+  if (m.kind === "info") return el("li", { class: "event" }, infoWords(m), " ", time);
   if (m.kind === "buzz" || m.kind === "notify") {
     const who = m.mine ? "You" : m.name, did = m.kind === "buzz" ? "buzzed" : "sent a quiet hello";
     return el("li", { class: `event ${m.urgent ? "hot" : ""}` }, m.message ? [el("b", {}, m.kind === "buzz" ? `${who} buzzed: ` : `${who}: `), m.message] : `${who} ${did}`, " ", time);
   }
-  const gone = (m.kind === "photo" || m.kind === "voice" || (m.kind === "sticker" && !m.meta.pack)) && !link(m.media);
+  const gone = (["photo", "voice", "video", "file"].includes(m.kind) || (m.kind === "sticker" && !m.meta.pack)) && !link(m.media);
   let inside;
   if (gone) inside = el("p", { class: "note" }, "This has expired.");
-  else if (m.kind === "photo") inside = el("button", { class: "photo", "aria-label": "Open photo", onclick: () => openPhoto(link(m.media)) }, el("img", { src: link(m.media), alt: `Photo from ${m.mine ? "you" : m.name}`, loading: "lazy" }));
+  else if (m.kind === "photo") inside = el("button", { class: "photo", "aria-label": "Open photo", onclick: () => openPhoto(m) }, el("img", { src: link(m.media), alt: `Photo from ${m.mine ? "you" : m.name}`, loading: "lazy" }));
   else if (m.kind === "voice") inside = voiceBox(m);
   else if (m.kind === "sticker") {
     inside = el("div", { class: "sticky" }, el("button", { class: "bare", "aria-label": "Play sticker", onclick: () => playSound(m.meta.sound) }, stickerBox({ ...m.meta, media: m.media })),
       !m.mine && !m.meta.pack && el("button", { class: "plain", onclick: doing(async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }) }, "Save"));
-  } else inside = el("p", {}, m.message);
-  return el("li", { class: `msg ${m.mine ? "mine" : ""} ${m.kind}` }, group && !m.mine && el("b", { class: "from" }, m.name), inside, time);
+  } else if (m.kind === "video") inside = el("video", { src: `${link(m.media)}#t=0.1`, controls: true, preload: "metadata", playsInline: true });
+  else if (m.kind === "file") inside = el("button", { class: "doc", onclick: doing(() => saveFile(m)) }, icon("file"), el("span", { class: "grow" }, el("span", { class: "title" }, m.meta.name), el("span", { class: "note" }, `${Media.sizeWords(m.meta.size)}. ${isIPhone || isAndroid ? "Tap" : "Click"} to save`)));
+  else if (m.kind === "poll") inside = pollBox(m);
+  else inside = rich(m);
+  if (m.meta.edited) time.prepend("Edited ");
+  const quote = "reply" in m && el("button", { class: "quote", onclick: () => m.reply && chatUi.jump(m.reply.id) }, m.reply ? [el("b", {}, m.reply.mine ? "You" : m.reply.name), el("span", {}, shortOf(m.reply))] : el("span", {}, "Deleted message"));
+  return el("li", { class: `msg ${m.mine ? "mine" : ""} ${m.kind}` }, group && !m.mine && el("b", { class: "from" }, m.name), quote, inside, time, chips(m));
 }
 
-function openPhoto(src) {
+function openPhoto(m) {
   sheet.className = "photo-view";
   sheet.setAttribute("aria-label", "Photo");
-  sheet.replaceChildren(el("button", { class: "small", onclick: () => sheet.close() }, "Close"), el("img", { src, alt: "Photo" }));
+  sheet.replaceChildren(el("div", { class: "two" }, el("button", { class: "small soft", onclick: doing(() => saveFile(m)) }, "Save"), el("button", { class: "small", onclick: () => sheet.close() }, "Close")), el("img", { src: link(m.media), alt: "Photo" }));
   sheet.showModal();
 }
 
@@ -502,7 +589,7 @@ function chatScreen() {
   const c = conv(view.id);
   if (chatUi?.id === c.id && mainBox.contains(chatUi.list)) return chatUi.update();
 
-  const list = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, typing));
+  const list = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), readLine = el("p", { class: "readline" }), pinBar = el("div", { class: "pinbar", hidden: true }), about = el("div", { class: "about-bar", hidden: true }), people = el("div", { class: "people-pick", hidden: true }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, readLine, typing));
   const input = el("textarea", { rows: 1, maxLength: 1000, placeholder: "Message", "aria-label": "Message" });
   input.value = drafts.get(c.id) || "";
   const sendButton = el("button", { class: "talk" });
@@ -514,14 +601,14 @@ function chatScreen() {
 
   function update() {
     const now = conv(c.id), all = [...(threads.get(c.id)?.values() || [])].sort((a, b) => a.id - b.id), stick = near();
-    const key = JSON.stringify([now.name, now.avatar, now.people.length, now.muted, now.gone, typists(c.id), now.kind === "direct" && [statusOf(now.friend), statusWords(statusOf(now.friend), true)]]);
+    const key = JSON.stringify([now.name, now.avatar, now.people.length, now.muted, now.gone, typists(c.id), now.kind === "direct" && [statusOf(now.friend), statusWords(statusOf(now.friend))]]);
     chatBox?.classList.toggle("gone", !!now.gone);
     if (key !== shownName) {
       shownName = key;
       const s = now.kind === "direct" && statusOf(now.friend), busy = typingWords(now);
       const near = now.people.filter((p) => !p.me && ["on", "call"].includes(statusOf(p.id)?.s)).length;
       title.replaceChildren(seen(personOf(now), 42), el("span", {}, el("h1", {}, now.name), el("span", { class: `note ${busy || s?.s === "on" ? "good" : s?.s === "call" ? "busy" : ""}` },
-        now.gone ? "You can still read this chat" : busy || (now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}${near ? `, ${near} online` : ""}` : statusWords(s, true) || "Details") + (now.muted ? ", muted" : ""))));
+        now.gone ? "You can still read this chat" : busy || (now.kind === "group" ? `${now.people.length} ${now.people.length === 1 ? "person" : "people"}${near ? `, ${near} online` : ""}` : statusWords(s) || "Details") + (now.muted ? ", muted" : ""))));
       typing.textContent = now.kind === "direct" ? (busy ? `${now.name} is typing...` : "") : busy;
     }
     let day = "", at = 0;
@@ -530,7 +617,8 @@ function chatScreen() {
       const d = new Date(m.at).toDateString();
       if (d !== day) { day = d; want.push(["d" + d, () => el("li", { class: "day" }, d === new Date().toDateString() ? "Today" : new Date(m.at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))]); }
       const live = m.kind === "call" && (data.calls || []).some((x) => x.id === m.meta.call) && (m.meta.call === Calls.call ? "mine" : "live");
-      want.push([m.kind === "call" ? `${m.id}/${live}/${!!m.meta.ended}` : m.id, () => bubble(m, c.kind === "group"), m]);
+      const same = JSON.stringify([m.message, m.meta, m.reacts, m.votes, m.reply]);
+      want.push([m.kind === "call" ? `${m.id}/${live}/${!!m.meta.ended}` : `${m.id}/${same}`, () => bubble(m, c.kind === "group"), m]);
     }
     if (!want.length && threads.has(c.id)) want.push(["empty", () => el("li", { class: "event" }, c.kind === "group" && now.people.length < 2 ? "Nobody else is here yet. Tap the name to invite people." : "No messages yet.")]);
     const keep = new Set(want.map((w) => w[0]));
@@ -541,15 +629,100 @@ function chatScreen() {
       at++;
     }
     // Messages sent close together read as one block.
-    want.forEach(([k, , m], i) => { const p = want[i - 1]?.[2]; if (m) shown.get(k).classList.toggle("cont", !!p && p.from === m.from && !["buzz", "notify", "call"].includes(p.kind) && new Date(m.at) - new Date(p.at) < 180000); });
+    want.forEach(([k, , m], i) => { const p = want[i - 1]?.[2]; if (m) shown.get(k).classList.toggle("cont", !!p && p.from === m.from && !["buzz", "notify", "call", "info"].includes(p.kind) && new Date(m.at) - new Date(p.at) < 180000); });
+    const last = all.filter((m) => m.mine && !["info", "call"].includes(m.kind)).at(-1), who = last && last.id === all.filter((m) => m.kind !== "info").at(-1)?.id ? seenBy(last) : [];
+    readLine.textContent = !who.length ? "" : c.kind === "direct" ? "Seen" : who.length === now.people.length - 1 ? "Seen by everyone" : `Seen by ${who.length}`;
+    paintPins(now);
+    chatBox?.classList.toggle("silent", !now.gone && !may(now, "who_writes"));
     if (stick) bottom();
   }
+  // ---- pinned messages ----
+  let pinAt = 0, pinKey = "";
+  function paintPins(now) {
+    const pins = now.pins || [], key = JSON.stringify(pins.map((p) => [p.id, p.message]));
+    pinBar.hidden = !pins.length;
+    if (!pins.length || key === pinKey) { pinKey = key; return; }
+    pinKey = key; pinAt = 0;
+    const show = () => pinBar.replaceChildren(icon("pin"), el("button", { class: "grow", onclick: () => { jump(pins[pinAt].id); pinAt = (pinAt + 1) % pins.length; show(); } }, el("span", { class: "note" }, `Pinned${pins.length > 1 ? ` ${pinAt + 1} of ${pins.length}` : ""}`), el("span", {}, shortOf(pins[pinAt]))),
+      may(now, "who_edits") ? el("button", { class: "round", "aria-label": "Unpin", onclick: doing(async () => { await api("pin", { id: pins[pinAt].id, on: false }); update(); }) }, icon("close")) : "");
+    show();
+  }
+  // Goes to a message, loading older ones until it turns up.
+  async function jump(id) {
+    for (let i = 0; i < 14 && !threads.get(c.id)?.has(id); i++) {
+      const known = [...(threads.get(c.id)?.keys() || [])];
+      const { messages } = await api("state", known.length ? { open: c.id, before: Math.min(...known) } : { open: c.id });
+      if (!messages.length || messages[0].id < id && !messages.some((m) => m.id === id)) break;
+    }
+    update();
+    const li = [...shown].find(([k]) => String(k).startsWith(`${id}/`))?.[1];
+    if (!li) return toast("That message is gone.");
+    li.scrollIntoView({ block: "center" });
+    li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 1600);
+  }
+
+  // ---- answering and changing a message ----
+  let answering = null, changing = null;
+  function aboutBar(title, m) {
+    about.hidden = !m;
+    if (m) about.replaceChildren(el("span", { class: "grow" }, el("b", {}, title), el("span", {}, shortOf(m))), el("button", { class: "round", "aria-label": "Cancel", onclick: () => calm() }, icon("close")));
+  }
+  function calm() { if (changing) { input.value = ""; buttons(); } answering = changing = null; aboutBar(); }
+  const reply = (m) => { calm(); answering = m; aboutBar(`Reply to ${m.mine ? "yourself" : m.name}`, m); input.focus(); };
+  const edit = (m) => { calm(); changing = m; aboutBar("Change message", m); input.value = m.message; buttons(); input.focus(); };
+
+  // ---- @names ----
+  function pickPeople() {
+    const word = c.kind === "group" && input.value.slice(0, input.selectionStart).match(/(?:^|\s)@([^\s@]*)$/)?.[1], now = conv(c.id);
+    const found = word === undefined || word === false || !now ? [] : [...now.people.filter((p) => !p.me), { id: "", name: "all" }].filter((p) => p.name.toLowerCase().startsWith(word.toLowerCase())).slice(0, 6);
+    people.hidden = !found.length;
+    people.replaceChildren(...found.map((p) => el("button", { onmousedown: (e) => e.preventDefault(), onclick: () => {
+      const at = input.selectionStart, start = input.value.slice(0, at).lastIndexOf("@");
+      input.value = `${input.value.slice(0, start)}@${p.name} ${input.value.slice(at)}`;
+      input.selectionStart = input.selectionEnd = start + p.name.length + 2;
+      people.hidden = true; buttons(); input.focus();
+    } }, p.id ? face(p, 28) : icon("people"), el("span", {}, p.id ? p.name : "all"), !p.id && el("span", { class: "note" }, "Reaches everyone, even if muted"))));
+  }
+  const named = (text) => c.kind !== "group" ? {} : { mentions: conv(c.id).people.filter((p) => !p.me && text.includes(`@${p.name}`)).map((p) => p.id), all: /(^|\s)@all(?![\p{L}\p{N}])/iu.test(text) };
+
+  // ---- pictures, videos and files ----
+  const progress = el("div", { class: "about-bar", hidden: true });
+  async function sendFiles(files) {
+    let n = 0;
+    for (const f of files) {
+      n++;
+      const kind = Media.kindOf(f), label = `${files.length > 1 ? `${n} of ${files.length}: ` : ""}${f.name || "Picture"}`, words = el("span", {}, "Getting ready"), stop = { now() { stop.off = true; } };
+      progress.hidden = false;
+      progress.replaceChildren(el("span", { class: "grow" }, el("b", {}, label), words), el("button", { class: "plain", onclick: () => stop.now() }, "Stop"));
+      try {
+        let photo = null;
+        if (kind === "photo") { try { photo = await Media.shrink(f); } catch { /* sent as a file instead */ } }
+        if (stop.off) throw new Error("Stopped");
+        if (photo) { words.textContent = "Sending"; await send({ kind: "photo", media: await upload(photo), ...answer() }); }
+        else {
+          if (f.size > Media.BIG) throw new Error(`${f.name} is ${Media.sizeWords(f.size)}. The limit is 25 MB.`);
+          const { path, put } = await api("upload_start", { name: f.name, size: f.size });
+          await Media.put(put, f, kind === "video" ? f.type || "video/mp4" : "application/octet-stream", (x) => { words.textContent = x < 1 ? `Sending, ${Math.round(100 * x)}%` : "Almost done"; }, stop);
+          await send({ kind: kind === "video" ? "video" : "file", media: path, name: f.name, ...answer() });
+        }
+      } catch (e) { toast(e.message); if (e.message === "Stopped") break; }
+    }
+    progress.hidden = true;
+  }
+  const answer = () => { const x = answering ? { reply: answering.id } : {}; calm(); return x; };
+  // Look before you send.
+  function checkFiles(files) {
+    files = files.slice(0, 10);
+    if (!files.length) return;
+    const list = el("div", { class: "previews" }, files.map((f) => el("div", {}, Media.kindOf(f) === "photo" ? el("img", { src: URL.createObjectURL(f), alt: f.name }) : icon(Media.kindOf(f) === "video" ? "video" : "file"), el("span", {}, f.name || "Picture"), el("span", { class: "note" }, Media.sizeWords(f.size)))));
+    openSheet(`Send to ${conv(c.id).name}?`, list, el("p", { class: "note" }, "Videos and files stay for 7 days, pictures for 30."), el("button", { class: "main", onclick: () => { sheet.close(); sendFiles(files); } }, files.length > 1 ? `Send ${files.length} files` : "Send"));
+  }
+
   async function send(fields, after) {
     const out = await api("send", { group: c.id, ...fields });
     if (view.id === c.id) { update(); bottom(); }
     after?.(out);
   }
-  async function sendPhoto(f) { toast("Sending photo"); await send({ kind: "photo", media: await upload(await Media.shrink(f)) }); }
   function buttons() {
     const text = input.value.trim();
     sendButton.replaceChildren(icon(text ? "send" : "mic"), el("span", {}, text ? "Send" : "Hold to talk"));
@@ -562,7 +735,11 @@ function chatScreen() {
     const message = input.value.trim();
     if (!message || sendButton.disabled) return;
     sendButton.disabled = true;
-    try { await send({ kind: "text", message }); input.value = ""; buttons(); } catch (e) { toast(e.message); }
+    try {
+      if (changing) { await api("edit", { id: changing.id, message }); update(); }
+      else await send({ kind: "text", message, ...named(message), ...(answering ? { reply: answering.id } : {}) });
+      input.value = ""; answering = changing = null; aboutBar(); people.hidden = true; buttons();
+    } catch (e) { toast(e.message); }
     sendButton.disabled = false;
   };
   const ring = (kind, urgent = false) => doing(async () => {
@@ -576,8 +753,13 @@ function chatScreen() {
   });
 
   let told = 0;
-  input.addEventListener("input", () => { buttons(); if (input.value.trim() && Date.now() - told > 3500) { told = Date.now(); api("typing", { group: c.id }).catch(() => {}); } });
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !isIPhone && !isAndroid) { e.preventDefault(); sendText(); } });
+  input.addEventListener("input", () => { buttons(); pickPeople(); if (input.value.trim() && Date.now() - told > 3500) { told = Date.now(); api("typing", { group: c.id }).catch(() => {}); } });
+  input.addEventListener("keydown", (e) => {
+    if (!people.hidden && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return people.firstChild.click(); }
+    if (e.key === "Escape") { if (!people.hidden) people.hidden = true; else calm(); }
+    if (e.key === "ArrowUp" && !input.value) { const mine = [...(threads.get(c.id)?.values() || [])].filter((m) => m.mine && m.kind === "text" && Date.now() - new Date(m.at) < 900000).sort((a, b) => b.id - a.id)[0]; if (mine) { e.preventDefault(); edit(mine); } }
+  });
+  input.addEventListener("keydown", (e) => { if (!e.defaultPrevented && e.key === "Enter" && !e.shiftKey && !isIPhone && !isAndroid) { e.preventDefault(); sendText(); } });
   // One button, two jobs: tap to send text, or hold to talk when there is none.
   holdToTalk(sendButton, () => !input.value.trim(), (clip) => sendClip(c.id, clip), sendText);
   scroller.addEventListener("scroll", async () => {
@@ -590,23 +772,26 @@ function chatScreen() {
   const tool = (name, label, run) => el("button", { class: "round", "aria-label": label, title: label, onclick: doing(run) }, icon(name));
   const call = (video) => async () => { if (conv(c.id).people.length < 2) { go("info", { id: c.id }); throw new Error("Invite someone first."); } Calls.start(c.id, video); };
   const more = el("button", { class: "round", "aria-label": "More", title: "More", onclick: (e) => { const at = e.currentTarget.getBoundingClientRect();
-    showMenu(at.right - 200, at.bottom + 6, [["Notify quietly", () => ring("notify")(e)], ["Buzz 3 times", () => ring("buzz", true)(e)], ["Walkie-talkie", () => go("walkie", { id: c.id })], ["Details", () => go("info", { id: c.id })]]); } }, icon("more"));
-  const photo = tool("photo", "Send a photo or screenshot", async () => { const f = await Media.pick(); if (f) await sendPhoto(f); });
+    showMenu(at.right - 200, at.bottom + 6, [["Notify quietly", () => ring("notify")(e)], ["Buzz 3 times", () => ring("buzz", true)(e)], ["Walkie-talkie", () => go("walkie", { id: c.id })], ["New poll", () => pollSheet(conv(c.id))], ["Search", () => searchSheet(conv(c.id))], ["Details", () => go("info", { id: c.id })]]); } }, icon("more"));
+  const photo = el("button", { class: "round", "aria-label": "Share something", title: "Share something", onclick: (e) => { const at = e.currentTarget.getBoundingClientRect();
+    showMenu(at.right - 200, at.top - 150, [["Photos and videos", async () => checkFiles(await Media.pickMany("image/*,video/*"))], ["Files", async () => checkFiles(await Media.pickMany())], ["Poll", () => pollSheet(conv(c.id))]]); } }, icon("attach"));
   const sticker = tool("sticker", "Stickers", async () => stickerSheet((s) => send({ kind: "sticker", ...s })));
   const buzz = el("button", { class: "round fill", "aria-label": "Buzz", title: "Buzz: make their phone vibrate", onclick: ring("buzz") }, icon("buzz"));
   chatBox = el("div", { class: "chat" },
     el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
       tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), more),
-    scroller,
+    pinBar, scroller, progress, people, about,
     el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
+    el("p", { class: "closed" }, "Only admins can write in this group."),
     el("p", { class: "ended" }, "This person deleted their account. You can't message, buzz or call them."));
   show(chatBox);
-  // Paste a screenshot, or drop a picture on the chat.
-  input.addEventListener("paste", (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); sendPhoto(f).catch((x) => toast(x.message)); } });
-  scroller.addEventListener("dragover", (e) => e.preventDefault());
-  scroller.addEventListener("drop", (e) => { e.preventDefault(); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) sendPhoto(f).catch((x) => toast(x.message)); });
+  // Paste a screenshot, or drop anything on the chat.
+  input.addEventListener("paste", (e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); checkFiles(f); } });
+  chatBox.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); chatBox.classList.add("drop"); } });
+  chatBox.addEventListener("dragleave", (e) => { if (!chatBox.contains(e.relatedTarget)) chatBox.classList.remove("drop"); });
+  chatBox.addEventListener("drop", (e) => { e.preventDefault(); chatBox.classList.remove("drop"); if (!conv(c.id).gone && may(conv(c.id), "who_writes")) checkFiles([...e.dataTransfer.files]); });
   if (wide() && !c.gone) input.focus();
-  chatUi = { id: c.id, list, update };
+  chatUi = { id: c.id, list, update, reply, edit, jump, bottom };
   buttons(); update(); bottom();
   refresh();
 }
@@ -647,7 +832,7 @@ function holdToTalk(button, ready, done, tap) {
       if (!held) { await r.cancel(); return toast(Date.now() - started > 900 ? "The microphone is ready. Hold the button to talk." : "Hold the button while you talk."); }
       rec = r; navigator.vibrate?.(30); state("live");
       timer = setTimeout(() => finish(true), 30000);
-    } catch (err) { held = false; toast(err.message); }
+    } catch (err) { held = false; mediaTrouble(err); }
   });
   button.addEventListener("pointerup", () => { if (rec) finish(true); held = false; });
   button.addEventListener("pointercancel", () => finish(false));
@@ -683,30 +868,6 @@ function walkieScreen() {
   paint();
 }
 
-function infoScreen() {
-  const c = conv(view.id), other = c.people.find((p) => !p.me), group = c.kind === "group";
-  const redo = (action, fields) => async () => { await api(action, fields); conv(c.id) ? render() : go("home"); };
-  const addable = group ? friends().filter((f) => !c.people.some((p) => p.id === f.friend)) : [];
-  page(group ? c.name : "Friend", { back: () => go("chat", { id: c.id }) },
-    !group && el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name), !c.gone && el("p", { class: "note" }, statusWords(statusOf(c.friend), true))),
-    !c.gone && el("section", { class: "list" }, el("button", { class: "wide", onclick: () => go("walkie", { id: c.id }) }, "Open the walkie-talkie")),
-    group && el("section", { class: "mycode" }, el("p", {}, "Group code"), el("p", { class: "code" }, prettyGroup(c.code)),
-      el("button", { class: "main", onclick: doing(() => share(`Join "${c.name}" on Roger. Code: ${prettyGroup(c.code)}`, `${here()}?join=${c.code}`)) }, "Send invite")),
-    group && el("section", {}, el("h2", {}, c.people.length === 1 ? "1 person" : `${c.people.length} people`), c.people.map((p) => el("div", { class: "row" }, row(seen(p, 46), p.name + (p.me ? " (you)" : ""), [!p.me && statusWords(statusOf(p.id), true), !p.reachable && "not receiving buzzes"].filter(Boolean).join(", "),
-      !p.me && el("button", { class: "plain", onclick: () => personSheet(p, c) }, "More"))))),
-    addable.length > 0 && el("section", {}, el("h2", {}, "Add a friend"), addable.map((f) => el("div", { class: "row" }, row(face({ id: f.friend, name: f.name, avatar: f.avatar }, 46), f.name, "",
-      el("button", { class: "small", onclick: doing(redo("add", { group: c.id, person: f.friend })) }, "Add"))))),
-    el("section", { class: "list" },
-      !c.gone && el("button", { class: "wide", onclick: doing(redo("mute", { group: c.id, muted: !c.muted })) }, c.muted ? "Unmute" : "Mute"),
-      !group && !c.gone && el("button", { class: "wide stop", onclick: sure(`Tap again to block ${c.name}`, redo("block", { person: other?.id })) }, `Block ${c.name}`),
-      el("button", { class: "wide stop", onclick: sure(group ? "Tap again to leave" : c.gone ? "Tap again to delete" : "Tap again. The chat is deleted for both of you", redo("leave", { group: c.id })) }, group ? "Leave group" : c.gone ? "Delete this chat" : "Remove friend")));
-}
-function personSheet(p, c) {
-  const act = (action, fields) => async () => { await api(action, fields); sheet.close(); render(); };
-  openSheet(p.name, el("section", { class: "list" },
-    c.owner && el("button", { class: "wide stop", onclick: sure("Tap again to remove", act("remove", { group: c.id, person: p.id })) }, "Remove from group"),
-    el("button", { class: "wide stop", onclick: sure("Tap again to block", act("block", { person: p.id })) }, `Block ${p.name}`)));
-}
 function openSheet(title, ...kids) {
   sheet.className = "";
   sheet.setAttribute("aria-label", title);
@@ -791,11 +952,18 @@ function makerScreen() {
 // ---------- settings ----------
 const line = (title, note, control) => el("div", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)), control);
 const pickList = (label, options, now, run) => el("select", { "aria-label": label, onchange: (e) => run(e.target.value) }, Object.entries(options).map(([k, name]) => el("option", { value: k, selected: k === now }, name)));
+function soundCheck() {
+  const panel = devicePanel(), b = el("button", { class: "small" }, "Check now"), box = el("div", {}, line("Microphone and camera", "See yourself and check that people can hear you", b), panel);
+  panel.hidden = true;
+  const open = doing(async () => { try { await panel.open(); panel.hidden = false; b.textContent = "Stop"; b.onclick = () => { panel.stop(); panel.hidden = true; b.textContent = "Check now"; b.onclick = open; }; } catch (e) { mediaTrouble(e, () => open({ preventDefault() {}, currentTarget: b })); } });
+  b.onclick = open;
+  return box;
+}
 const PARTS = {
   look: ["Look", "palette", () => (pictureOf() === "own" ? "My picture" : PICTURES[pictureOf()].name)],
   notify: ["Notifications", "bell", () => (canPush && !data.me.subscribed ? "Off on this device" : data.me.push_buzz && data.me.push_msgs ? "All on" : "Some off")],
   quiet: ["Quiet hours", "moon", () => (data.me.quiet_on ? `${hhmm(data.me.quiet_from)} to ${hhmm(data.me.quiet_to)}` : "Off")],
-  sounds: ["Sounds", "sound", () => { const s = store.get("sound") ?? "radio"; return s ? Sounds.list[s]?.[0] || "Radio" : "None"; }],
+  sounds: ["Sound and camera", "sound", () => { const s = store.get("sound") ?? "radio"; return s ? Sounds.list[s]?.[0] || "Radio" : "None"; }],
   devices: ["Devices", "laptop", () => (host ? "This computer" : "Phone and computer")],
   privacy: ["Privacy and account", "lock", () => (data.me.show_online ? "Friends see when you're here" : "Your status is hidden")],
   updates: ["Updates", "refresh", () => (update ? "A new version is ready" : "Newest version")],
@@ -820,29 +988,36 @@ const flip = (key, title, note) => el("label", { class: "line" }, el("span", { c
     render();
   } }));
 
+async function ownPicture(after) {
+  try {
+    const f = await Media.pick();
+    if (!f) return;
+    const small = await Media.shrink(f), url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("That picture couldn't be opened.")); r.readAsDataURL(small); });
+    store.set("own", url);
+    if (store.get("own") !== url) throw new Error("That picture is too big to keep. Try a smaller one.");
+    store.set("picture", "own"); look(); after();
+  } catch (e) { toast(e.message); }
+}
+function pictureTiles(after) {
+  const dark = isDark(), now = pictureOf();
+  const tile = (p, name, url) => el("button", { class: "tile-pic", "aria-pressed": String(now === p), onclick: () => { store.set("picture", p); look(); after(); } },
+    el("span", { class: `view ${p === "plain" ? "flat" : ""}`, style: url ? `background-image:url("${url}")` : "" }, el("i", {}), el("i", {})), el("span", { class: "name" }, name, now === p && icon("check")));
+  return [...Object.entries(PICTURES).map(([p, d]) => tile(p, d.name, pictureUrl(p, dark))),
+    store.get("own") ? tile("own", "My picture", store.get("own")) : el("button", { class: "tile-pic", onclick: () => ownPicture(after) }, el("span", { class: "view add" }, icon("plus")), el("span", { class: "name" }, "My picture"))];
+}
+
 const PART = {
   look() {
-    const dark = isDark(), now = pictureOf(), change = (k, v) => { store.set(k, v); look(); render(); };
-    const tile = (p, name, url) => el("button", { class: "tile-pic", "aria-pressed": String(now === p), onclick: () => change("picture", p) },
-      el("span", { class: `view ${p === "plain" ? "flat" : ""}`, style: url ? `background-image:url("${url}")` : "" }, el("i", {}), el("i", {})), el("span", { class: "name" }, name, now === p && icon("check")));
-    const choose = doing(async () => {
-      const f = await Media.pick();
-      if (!f) return;
-      const small = await Media.shrink(f), url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("That picture couldn't be opened.")); r.readAsDataURL(small); });
-      store.set("own", url);
-      if (store.get("own") !== url) throw new Error("That picture is too big to keep. Try a smaller one.");
-      change("picture", "own");
-    });
+    const now = pictureOf(), change = (k, v) => { store.set(k, v); look(); render(); };
     return [
-      el("div", { class: "pictures" }, Object.entries(PICTURES).map(([p, d]) => tile(p, d.name, pictureUrl(p, dark))),
-        store.get("own") ? tile("own", "My picture", store.get("own")) : el("button", { class: "tile-pic", onclick: choose }, el("span", { class: "view add" }, icon("plus")), el("span", { class: "name" }, "My picture"))),
+      el("div", { class: "pictures" }, pictureTiles(render)),
       line("Light or dark", "", choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") === "black" ? "dark" : store.get("mode") || "auto", (m) => change("mode", m))),
       line("Colour", "Buttons and your messages", el("div", { class: "dots" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { title: name, "aria-label": name, "aria-pressed": String((ACCENTS[store.get("accent")] ? store.get("accent") : "Amber") === name), style: `--c:${c}`, onclick: () => change("accent", name) })))),
       now !== "plain" && line("Glass", "Clear shows more of the picture", el("div", { class: "slide" }, el("span", { class: "note" }, "Clear"), el("input", { type: "range", min: "0", max: "100", step: "5", value: String(glassOf()), "aria-label": "Glass", oninput: (e) => { store.set("glass", e.target.value); look(); } }), el("span", { class: "note" }, "Solid"))),
       line("Buttons", "", choices(BUTTONS, store.get("buttons") || "apple", (b) => { store.set("buttons", b); look(); })),
       line("Font", "", pickList("Font", Object.fromEntries(Object.keys(FONTS).map((f) => [f, f])), FONTS[store.get("font")] ? store.get("font") : "Figtree", (f) => { store.set("font", f); look(); })),
       line("Text size", "", choices({ small: "Small", normal: "Normal", large: "Large" }, store.get("size") || "normal", (s) => { store.set("size", s); look(); })),
-      store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: choose }, "Change")),
+      store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: () => ownPicture(render) }, "Change")),
     ];
   },
   notify: () => [
@@ -859,6 +1034,7 @@ const PART = {
     return [flip("quiet_on", "Quiet hours", "Nothing rings. Messages still arrive."), data.me.quiet_on && [time("quiet_from", "From"), time("quiet_to", "To"), flip("quiet_urgent", "Let urgent buzzes through", "")]];
   },
   sounds: () => [
+    soundCheck(),
     el("h2", {}, "Buzz sound"), el("p", { class: "note" }, host ? "Plays when a friend buzzes you." : "Plays while Roger is open. When it's closed, your phone uses its own sound."),
     choices({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) }, store.get("sound") ?? "radio", (s) => { store.set("sound", s); Sounds.play(s); paintSide(); }),
     el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Play voice clips straight away"), el("span", { class: "note" }, "In the chat you have open")),
@@ -872,6 +1048,7 @@ const PART = {
   ],
   privacy: () => [
     flip("show_online", "Show when I'm here", "Friends see online, in a call, or when you were last here"),
+    flip("show_read", "Show what I've read", "If this is off, you don't see it for others either"),
     el("h2", {}, "Blocked people"),
     data.blocked.length ? data.blocked.map((p) => el("div", { class: "line" }, face(p, 40), el("span", { class: "grow title" }, p.name), el("button", { class: "small soft", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))) : el("p", { class: "note" }, "Nobody. To block someone, open your chat with them and choose More, then Details."),
     el("h2", {}, "Account"), line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account")),
@@ -942,7 +1119,7 @@ function deleteScreen() {
     if (Calls.busy) throw new Error("Finish your call first.");
     await api("delete_account", { sure: true });
     try { await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription().then((s) => s?.unsubscribe()); } catch { /* the server has already forgotten this phone */ }
-    ["token", "tz", "invite"].forEach((k) => store.set(k, null));
+    ["token", "tz", "invite", "step"].forEach((k) => store.set(k, null));
     data = null; threads.clear(); drafts.clear(); urls.clear(); view = { name: "home" };
     saidHere = false; render(); toast("Your account is deleted");
   };
@@ -963,12 +1140,13 @@ function render() {
   if (!installed && !skipInstall && !store.get("token") && (isIPhone || isAndroid)) return installScreen();
   if (!store.get("token")) return nameScreen();
   if (!data) return setup(logo(), el("h1", {}, "Connecting"));
+  if (store.get("step")) return stepScreen(store.get("step") === "friend" && data.convs.length ? "look" : store.get("step"));
   if (canPush && !data.me.subscribed && !skipPush && Notification.permission === "default") return pushScreen();
   if (invite() && view.name === "home") view = { name: "add" };
   if (view.id && !conv(view.id)) view = { name: "home" };
   if (view.name !== "chat") chatUi = null;
   paintSide();
-  ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen,
+  ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen, editgroup: editGroupScreen,
     maker: makerScreen, mystickers: myStickersScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
   const unread = unreadAll();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
@@ -976,7 +1154,7 @@ function render() {
 
 // ---------- keeping up to date ----------
 // Screens that hold something half done must not be redrawn by a refresh.
-const redrawable = () => ["home", "friends", "chat"].includes(view.name) && !sheet.open;
+const redrawable = () => !store.get("step") && ["home", "friends", "chat"].includes(view.name) && !sheet.open;
 let refreshing = false, again = false;
 async function refresh(evenHidden = false) {
   if (!store.get("token") || (document.hidden && evenHidden !== true)) return;
@@ -987,12 +1165,13 @@ async function refresh(evenHidden = false) {
     const known = open && new Set(threads.get(open)?.keys());
     const first = open && !threads.has(open);
     await api("state", { open });
-    if (open && view.id === open) {
+    if (open && view.id === open && !conv(open)) { threads.delete(open); view = { name: "home" }; render(); toast("You're no longer in that chat."); }
+    else if (open && view.id === open) {
       const fresh = first ? [] : [...threads.get(open).values()].filter((m) => !known.has(m.id) && !m.mine);
       chatUi?.update();
       arrived(fresh);
     }
-    if (key() !== before) { if (redrawable()) render(); else if (data) paintSide(); }
+    if (key() !== before) { if (redrawable()) render(); else if (data && !store.get("step")) paintSide(); }
   } catch (e) {
     if (!data && store.get("token")) setup(logo(), el("h1", {}, "Can't connect"), el("p", {}, e.message), el("button", { class: "main", onclick: doing(start) }, "Try again"));
   } finally {
@@ -1093,3 +1272,6 @@ addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && sideUi) { e.preventDefault(); sideUi.input.focus(); }
   if (e.key === "Escape" && !menu.hidden) closeMenu();
 });
+addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea, a, video, img") && !String(getSelection())) e.preventDefault(); });
+// A file dropped beside the chat must not replace the app.
+for (const ev of ["dragover", "drop"]) addEventListener(ev, (e) => e.preventDefault());

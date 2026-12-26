@@ -10,14 +10,8 @@ const Calls = (() => {
   const hushed = new Set();
 
   // ---- microphone and camera ----
-  async function getMic() {
-    try { return (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0]; }
-    catch { throw new Error("Roger can't use the microphone. Allow it in your settings, then call again."); }
-  }
-  async function getCam(front = true) {
-    try { return (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: front ? "user" : "environment" } })).getVideoTracks()[0]; }
-    catch { throw new Error("The camera isn't available. Check that no other app is using it."); }
-  }
+  const getMic = async () => (await openMedia({ audio: micWish() })).getAudioTracks()[0];
+  const getCam = async (front = true) => (await openMedia({ video: camWish(front) })).getVideoTracks()[0];
   const mine = () => ({ mic: s.micOn, cam: !!s.cam, screen: !!s.screen });
   const tellState = () => api("call_state", { peer: s.peer, state: mine() }).catch(() => {});
   const send = (to, data) => api("call_signal", { peer: s.peer, to, data }).catch((e) => console.warn(e.message));
@@ -100,7 +94,7 @@ const Calls = (() => {
       try { s.awake = await navigator.wakeLock?.request("screen"); } catch { /* not on this device */ }
       paint();
       listenIn(me);
-    } catch (e) { if (s === me) { toast(e.message); end(); } }
+    } catch (e) { if (s === me) { end(); if (e.blocked) mediaTrouble(e, () => open(group, video, call)); else toast(e.message); } }
   }
 
   async function listenIn(me) {
@@ -159,7 +153,7 @@ const Calls = (() => {
 
   // ---- buttons ----
   async function toggleCam() {
-    if (s.cam) { s.cam.stop(); s.cam = null; } else s.cam = await getCam(s.front);
+    if (s.cam) { s.cam.stop(); s.cam = null; } else try { s.cam = await getCam(s.front); } catch (e) { return mediaTrouble(e); }
     sendPicture(); tellState();
   }
   async function flip() { s.front = !s.front; s.cam?.stop(); s.cam = await getCam(s.front); sendPicture(); tellState(); }
@@ -215,6 +209,7 @@ const Calls = (() => {
     const video = el("video", { autoplay: true, playsInline: true, muted: self }), name = el("span", { class: "tag" });
     const box = el("div", { class: `tile ${self ? "self" : ""}` }, face(personIn(p), 96), video, name);
     video.srcObject = p.stream;
+    if (!self && store.get("speaker") && video.setSinkId) video.setSinkId(store.get("speaker")).catch(() => {});
     box.play = () => video.play().catch(() => {});
     box.paint = () => {
       const st = self ? mine() : p.state || {}, live = self || p.pc.connectionState === "connected";

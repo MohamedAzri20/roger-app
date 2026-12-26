@@ -18,7 +18,7 @@ self.addEventListener("push", (event) => {
   };
   if (d.kind === "call") options.requireInteraction = true;
   if (d.kind === "notify") options.silent = true; // silent and vibrate can't be used together
-  else options.vibrate = d.kind === "call" ? [600, 300, 600, 300, 600] : d.urgent ? [500, 150, 500, 150, 500] : d.kind === "buzz" ? [250, 100, 250] : [120];
+  else options.vibrate = d.kind === "call" ? [600, 300, 600, 300, 600] : d.urgent ? [500, 150, 500, 150, 500] : d.kind === "buzz" || d.all ? [250, 100, 250] : [120];
   event.waitUntil(Promise.all([
     // Always shown, even with the app open: iPhones switch off apps that receive a push and stay silent.
     self.registration.showNotification(title, options),

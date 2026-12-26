@@ -14,6 +14,36 @@ const Media = (() => {
     });
   }
 
+  // Any files: photos and videos, or everything.
+  function pickMany(accept = "") {
+    return new Promise((done) => {
+      const i = document.createElement("input");
+      i.type = "file"; i.multiple = true; i.style.display = "none";
+      if (accept) i.accept = accept;
+      i.onchange = () => { done([...i.files]); i.remove(); };
+      i.oncancel = () => { done([]); i.remove(); };
+      document.body.append(i);
+      i.click();
+    });
+  }
+  const BIG = 25 * 1024 * 1024;
+  const sizeWords = (n) => n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  // What a file is sent as. Browsers can't show every video, so the others travel as plain files.
+  const kindOf = (f) => /^image\/(jpeg|png|webp|gif|heic|heif|avif|bmp)/.test(f.type) ? "photo" : /\.(mp4|m4v|mov|webm)$/i.test(f.name) ? "video" : "file";
+  // Sends a big file straight to the store. progress gets 0 to 1; stop.now() cancels.
+  function put(address, file, type, progress, stop) {
+    return new Promise((ok, no) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", address); x.setRequestHeader("content-type", type);
+      x.upload.onprogress = (e) => progress(e.loaded / e.total);
+      x.onload = () => x.status < 300 ? ok() : no(new Error(x.status === 413 ? "That file is too big. The limit is 25 MB." : "The file couldn't be sent. Try again."));
+      x.onerror = () => no(new Error("The file couldn't be sent. Check your internet connection."));
+      x.onabort = () => no(new Error("Stopped"));
+      stop.now = () => x.abort();
+      x.send(file);
+    });
+  }
+
   async function paste() {
     for (const item of await navigator.clipboard.read()) {
       const type = item.types.find((t) => t.startsWith("image/"));
@@ -143,9 +173,7 @@ const Media = (() => {
 
   async function record() {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("This browser can't record sound.");
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch { throw new Error("Roger can't use the microphone. Allow it in your phone's settings."); }
+    const stream = await openMedia({ audio: micWish() });
     const rec = new MediaRecorder(stream), parts = [], began = Date.now();
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     const ended = new Promise((done) => rec.onstop = done);
@@ -169,5 +197,5 @@ const Media = (() => {
     };
   }
 
-  return { pick, paste, load, isGif, shrink, cropper, record, MAX };
+  return { pick, pickMany, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
 })();
