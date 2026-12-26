@@ -364,3 +364,4 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 .people > .small { justify-content: center; text-align: center; }
 @media (max-width: 350px) { .chat header .round { width: 38px; height: 38px; } .chat header { gap: 4px; } }
 .sidebuttons { display: flex; align-items: center; gap: 8px; min-width: 0; } .soundfield { display: grid; gap: 10px; } .soundfield .two { margin: 0; } .profile-pic { border-radius: 50%; } .sounding { animation: pulse .5s ease-in-out 2; } .chat-sounds .line { min-height: 54px; }
+.face.pictured { background: none; } .face.pictured img { border-radius: 50%; }

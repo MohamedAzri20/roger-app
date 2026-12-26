@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 9;         // raise together with version.json when the screens change
+const SCREENS = 10;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -219,9 +219,11 @@ function seen(who, size) {
 
 function face(who, size = 52) {
   const id = String(who.id || ""), color = FACES[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length];
-  const box = el("span", { class: "face", "aria-hidden": "true", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px;background:${color}` });
-  if (who.avatar && link(who.avatar)) box.append(el("img", { src: link(who.avatar), alt: "", loading: "lazy" }));
-  else box.textContent = [...(who.name || "?")][0].toUpperCase();
+  const box = el("span", { class: "face", "aria-hidden": "true", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px` });
+  // The colour is only for people without a picture. Behind one, it would show as a thin ring.
+  const letter = () => { box.classList.remove("pictured"); box.style.background = color; box.textContent = [...(who.name || "?")][0].toUpperCase(); };
+  if (who.avatar && link(who.avatar)) { box.classList.add("pictured"); box.append(el("img", { src: link(who.avatar), alt: "", loading: "lazy", onerror: letter })); }
+  else letter();
   return box;
 }
 
