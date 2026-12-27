@@ -376,3 +376,6 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 .picker .top { gap: 10px; } .picker .picktabs { flex: 1; margin: 0; }
 .picker .picktabs { min-width: 0; } .picker .top .plain { padding: 0 8px; } @media (max-width: 380px) { .picktabs { gap: 0; } .picktabs button { font-size: 14px; min-width: 0; } }
 .picker .top { margin-bottom: 12px; } .picker .is-sounds { margin-top: 12px; }
+.code.long { font-size: clamp(17px, 5.4vw, 24px); letter-spacing: .02em; overflow-wrap: anywhere; text-align: center; } .notice .sidebuttons { flex: none; }
+.recovery { display: grid; gap: 18px; } .recovery .facts { margin: 0; } .recovery .main { justify-self: start; }
+.recovery .code.long { max-width: 13em; margin-inline: auto; overflow-wrap: normal; } .notice { flex-wrap: wrap; } .notice > .sidebuttons { margin-left: auto; }

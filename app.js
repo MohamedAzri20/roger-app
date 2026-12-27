@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 11;         // raise together with version.json when the screens change
+const SCREENS = 12;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -83,6 +83,7 @@ function toast(text) {
   toastTimer = setTimeout(() => toastBox.classList.remove("on"), 3500);
 }
 
+const online = new Set(), outboxes = new Map(); // what waits for the internet, and each chat's messages that are still on their way
 async function request(url, body, headers, stop) {
   const token = store.get("token");
   let res;
@@ -91,7 +92,7 @@ async function request(url, body, headers, stop) {
       signal: stop || (AbortSignal.timeout ? AbortSignal.timeout(45000) : undefined) });
   } catch { throw new Error("Can't reach Roger. Check your internet connection."); }
   const out = await res.json().catch(() => ({}));
-  if (res.status === 401 && token && out.error) { store.set("token", null); data = null; render(); }
+  if (res.status === 401 && token && out.error && token === store.get("token")) { store.set("token", null); lastOut = null; store.set("last", null); Files.clear(); data = null; threads.clear(); outboxes.clear(); view = { name: "home" }; render(); toast("You're signed out on this device."); }
   if (!res.ok) throw Object.assign(new Error(out.error || "Roger's server had a problem. Try again in a moment."), { status: res.status });
   takeLinks(out.links); takeLinks(out.state?.links);
   return out;
@@ -115,10 +116,12 @@ function takeLinks(links) {
   for (const [path, url] of Object.entries(links || {})) if (!(urls.get(path)?.until > Date.now())) urls.set(path, { url, until: Date.now() + 20 * 3600e3 });
 }
 
+// Says which stickers and sounds we already have, while their links still work for an hour.
+const kitNow = () => data?.kit && [...data.stickers, ...data.sounds].every((s) => urls.get(s.media)?.until > Date.now() + 3600e3 && (!s.sound?.includes("/") || urls.get(s.sound)?.until > Date.now() + 3600e3));
 async function api(action, fields = {}, stop) {
   const seen = ["state", "wait", "call_poll", "send"].includes(action) && amHere();
   if (seen) saidHere = true;
-  const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields, ...(seen ? { here: true, on: device } : {}) }), { "content-type": "application/json" }, stop);
+  const out = await request(window.ROGER_URL, JSON.stringify({ action, ...fields, ...(kitNow() ? { kit: data.kit } : {}), ...(seen ? { here: true, on: device } : {}) }), { "content-type": "application/json" }, stop);
   if (out.token) store.set("token", out.token);
   if (action === "block") threads.clear(); // what may be shown has changed, so load the chats again
   return absorb(out, fields);
@@ -130,6 +133,7 @@ function keepLast() {
   if (store.get("token") && lastOut) store.set("last", JSON.stringify({ at: Date.now(), out: lastOut, links: Object.fromEntries([...urls].filter(([, u]) => u.until > Date.now()).slice(-120)) }));
 }
 function absorb(out, fields = {}) {
+  if (out.convs && !out.stickers) Object.assign(out, { stickers: data?.stickers || [], sounds: data?.sounds || [], kit: data?.kit });
   if (out.convs) {
     // Kept on the device, so Roger opens with your chats instead of a blank page.
     const { messages, reads, open, token, links, presence, typing, calls, ...rest } = out;
@@ -282,7 +286,31 @@ function nameScreen() {
     el("form", { onsubmit: doing(async () => { await api("register", { name: input.value, invite: code.value }); invite(""); store.set("step", "sound"); render(); }) },
       el("label", { for: "name" }, "What should people call you?"), input,
       el("label", { for: "invite" }, "Invite code"), code, el("p", { class: "note" }, "Roger is invite only. Ask a friend for their code, or open the link they send you."), el("button", { class: "main" }, "Continue")),
-    host && el("button", { class: "plain", onclick: linkScreen }, "I already use Roger on my phone"));
+    host && el("button", { class: "plain", onclick: linkScreen }, "I already use Roger on my phone"),
+    el("button", { class: "plain", onclick: recoverScreen }, "I have a recovery code"));
+}
+const prettyRecovery = (c) => c.match(/.{1,5}/g).join("-");
+function recoverScreen() {
+  const input = el("input", { type: "text", id: "recover", autocomplete: "off", autocapitalize: "characters", spellcheck: false, placeholder: "ABCDE-FGHJK-MNPQR-STUVW", maxLength: 30, required: true }), others = el("input", { type: "checkbox", class: "switch", checked: true });
+  setup(logo(), el("h1", {}, "Get your account back"), el("p", {}, "Type the recovery code you saved."),
+    el("form", { onsubmit: doing(async () => { await api("recover", { code: input.value, others: !others.checked }); store.set("step", "sound"); view = { name: "home" }; render(); toast(`Welcome back, ${data.me.name}`); }) },
+      el("label", { for: "recover" }, "Recovery code"), input,
+      el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Sign out my other devices"), el("span", { class: "note" }, "Keep this on if you lost your phone")), others), el("button", { class: "main" }, "Get my account back")),
+    el("button", { class: "plain", onclick: () => render() }, "Back"));
+}
+function recoveryScreen() {
+  const back = () => go(...(view.back ? ["home"] : ["settings", { part: "privacy" }])), box = el("div", { class: "recovery" });
+  const make = el("button", { class: "main", onclick: doing(async () => {
+    const { recovery } = await api("recovery_new"), code = prettyRecovery(recovery);
+    const words = `Roger recovery code for ${data.me.name}\n\n${code}\n\nTo use it: open Roger, tap "I have a recovery code" and type it in.\nAnyone with this code can open your account, so keep it private.\n`;
+    box.replaceChildren(el("section", { class: "mycode" }, el("p", { class: "code long" }, code), el("div", { class: "two" },
+      el("button", { class: "wide", onclick: doing(async () => { await navigator.clipboard.writeText(code); toast("Copied"); }) }, "Copy"),
+      el("button", { class: "wide", onclick: doing(async () => { const f = new File([words], "Roger recovery code.txt", { type: "text/plain" }); if (!host && navigator.canShare?.({ files: [f] })) return void await navigator.share({ files: [f] }).catch(() => {}); const a = el("a", { href: URL.createObjectURL(f), download: f.name }); document.body.append(a); a.click(); a.remove(); }) }, "Save as a file"))),
+      el("ul", { class: "facts" }, el("li", {}, "Keep it somewhere outside this device, such as on paper or in your password manager."), el("li", {}, "Anyone with this code can open your account. Don't send it to anybody."), el("li", {}, "Roger can't show it again. You can always make a new one, and then the old one stops working.")),
+      el("button", { class: "main", onclick: back }, "I've saved it"));
+  }) }, data.me.recovery ? "Make a new code" : "Make my code");
+  box.append(el("p", {}, data.me.recovery ? "You already have a recovery code. A new one replaces it." : "If you lose your phone or clear its data, this code brings back your account, friends and chats on any device."), make);
+  page("Recovery code", { back }, box);
 }
 // Connects this computer to the account on the phone.
 function linkScreen() {
@@ -379,6 +407,8 @@ function lastLine(c) {
 
 // ---------- home, friends ----------
 const notices = () => [
+  !data.me.recovery && data.convs.length > 0 && !(+store.get("askrecovery") > Date.now()) && el("div", { class: "notice" }, "Lose this device and you lose your account. Make a recovery code.", el("span", { class: "sidebuttons" },
+    el("button", { class: "small soft", onclick: (e) => { store.set("askrecovery", String(Date.now() + 7 * 864e5)); e.currentTarget.closest(".notice").remove(); } }, "Later"), el("button", { class: "small", onclick: () => go("recovery", { back: true }) }, "Make one"))),
   canPush && !data.me.subscribed && el("div", { class: "notice" }, `This ${isIPhone || isAndroid ? "phone" : "computer"} can't receive buzzes yet.`, el("button", { class: "small", onclick: doing(turnOnPush) }, "Turn on")),
   data.requests.length > 0 && el("button", { class: "notice", onclick: () => go("friends") }, `${data.requests[0].name}${data.requests.length > 1 ? ` and ${data.requests.length - 1} more want` : " wants"} to be friends`, el("span", { class: "small" }, "Answer")),
 ];
@@ -617,7 +647,7 @@ function chatScreen() {
   const c = conv(view.id);
   if (chatUi?.id === c.id && mainBox.contains(chatUi.list)) return chatUi.update();
 
-  const list = el("ol", { class: "msgs" }), outbox = el("ol", { class: "msgs" }), typing = el("p", { class: "typing", "aria-live": "polite" }), readLine = el("p", { class: "readline" }), pinBar = el("div", { class: "pinbar", hidden: true }), about = el("div", { class: "about-bar", hidden: true }), people = el("div", { class: "people-pick", hidden: true }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, readLine, outbox, typing));
+  const list = el("ol", { class: "msgs" }), outbox = outboxes.get(c.id) || outboxes.set(c.id, el("ol", { class: "msgs" })).get(c.id), typing = el("p", { class: "typing", "aria-live": "polite" }), readLine = el("p", { class: "readline" }), pinBar = el("div", { class: "pinbar", hidden: true }), about = el("div", { class: "about-bar", hidden: true }), people = el("div", { class: "people-pick", hidden: true }), scroller = el("div", { class: "scroll" }, el("div", { class: "flow" }, list, readLine, outbox, typing));
   const input = el("textarea", { rows: 1, maxLength: 1000, placeholder: "Message", "aria-label": "Message" });
   input.value = drafts.get(c.id) || "";
   const sendButton = el("button", { class: "talk" });
@@ -766,12 +796,22 @@ function chatScreen() {
     const word = el("time", {}, "Sending"), li = el("li", { class: "msg mine text going" }, message, word), at = Math.max(0, ...(threads.get(c.id)?.keys() || []));
     Object.assign(li, { text: message, at });
     outbox.append(li); bottom();
+    const n = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, token = store.get("token");
+    let again = false;
     const go = () => {
       word.textContent = "Sending"; li.classList.remove("failed"); li.onclick = null;
-      sending = sending.then(() => api("send", { group: c.id, kind: "text", message, ...fields })).then(() => { li.remove(); if (chatUi?.id === c.id) { chatUi.update(); } }).catch((e) => {
-        li.classList.add("failed"); word.textContent = "Not sent. Tap to try again"; li.onclick = go; toast(e.message);
-        if (!li.isConnected && !drafts.get(c.id)) drafts.set(c.id, message);
-      });
+      sending = sending.then(async () => {
+        while (token === store.get("token")) {
+          try { await api("send", { group: c.id, kind: "text", message, n, ...(again ? { again } : {}), ...fields }); break; }
+          catch (e) {
+            if (e.status) throw e;
+            // No answer from the server means a bad line. It keeps trying by itself, in order; the server knows it by "n" and won't post it twice.
+            again = true; word.textContent = "Waiting for internet";
+            await new Promise((r) => { online.add(r); setTimeout(r, 4000); });
+          }
+        }
+        li.remove(); if (chatUi?.id === c.id) chatUi.update();
+      }).catch((e) => { li.classList.add("failed"); word.textContent = "Not sent. Tap to try again"; li.onclick = go; toast(e.message); });
     };
     go();
   }
@@ -973,7 +1013,7 @@ const PARTS = {
   updates: ["Updates", "refresh", () => (update ? "A new version is ready" : "Newest version")],
 };
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const partNow = () => view.name === "settings" ? view.part || (wide() ? "look" : "") : { computer: "devices", delete: "privacy", profile: "profile" }[view.name];
+const partNow = () => view.name === "settings" ? view.part || (wide() ? "look" : "") : { computer: "devices", delete: "privacy", recovery: "privacy", profile: "profile" }[view.name];
 function settingsNav() {
   const now = partNow(), item = (part, left, title, note, open, hot) => el("button", { class: "row nav", "aria-current": now === part ? "true" : false, onclick: open },
     left, el("span", { class: "grow" }, el("span", { class: "title" }, title), el("span", { class: "note" }, note)), hot && badge(1), !wide() && icon("next"));
@@ -1047,15 +1087,16 @@ const PART = {
   devices: () => [
     installPrompt && line(isAndroid ? "Install Roger" : "Install Roger on this computer", "", el("button", { class: "small", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, "Install")),
     !host && line("Use on a computer", "The same friends and chats in Roger for Windows", el("button", { class: "small", onclick: () => go("computer") }, "Get a code")),
-    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); lastOut = null; store.set("last", null); store.set("token", null); data = null; threads.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
-    host && el("p", { class: "note" }, "If you only use Roger here, signing out loses your account. Connect your phone first."),
+    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); lastOut = null; store.set("last", null); store.set("token", null); data = null; threads.clear(); outboxes.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
+    host && el("p", { class: "note" }, data.me.recovery ? "You need your recovery code or your phone to sign in again." : "If you only use Roger here, signing out loses your account. Make a recovery code first, in Privacy and account."),
   ],
   privacy: () => [
     flip("show_online", "Show when I'm here", "Friends see online, in a call, or when you were last here"),
     flip("show_read", "Show what I've read", "If this is off, you don't see it for others either"),
     el("h2", {}, "Blocked people"),
     data.blocked.length ? data.blocked.map((p) => el("div", { class: "line" }, face(p, 40), el("span", { class: "grow title" }, p.name), el("button", { class: "small soft", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))) : el("p", { class: "note" }, "Nobody. To block someone, open your chat with them and choose More, then Details."),
-    el("h2", {}, "Account"), line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account")),
+    el("h2", {}, "Account"), line("Recovery code", data.me.recovery ? "You have one" : "Brings your account back if you lose your phone", el("button", { class: "small", onclick: () => go("recovery") }, data.me.recovery ? "New code" : "Make one")),
+    line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account")),
   ],
   updates() {
     const p = update?.program, note = el("span", { class: "note" }, p ? `Roger ${p.version} is ready.` : update ? "A newer version is ready." : "");
@@ -1128,7 +1169,7 @@ function deleteScreen() {
     await api("delete_account", { sure: true });
     try { await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription().then((s) => s?.unsubscribe()); } catch { /* the server has already forgotten this phone */ }
     lastOut = null; ["token", "tz", "invite", "step", "last"].forEach((k) => store.set(k, null)); Files.clear();
-    data = null; threads.clear(); drafts.clear(); urls.clear(); view = { name: "home" };
+    data = null; threads.clear(); outboxes.clear(); drafts.clear(); urls.clear(); view = { name: "home" };
     saidHere = false; render(); toast("Your account is deleted");
   };
   page("Delete account", { back: () => go("settings", { part: "privacy" }) },
@@ -1155,7 +1196,7 @@ function render() {
   if (view.name !== "chat") chatUi = null;
   paintSide();
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen, editgroup: editGroupScreen,
-    maker: makerScreen, words: wordsScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
+    maker: makerScreen, words: wordsScreen, recovery: recoveryScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
   const unread = unreadAll();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
 }
@@ -1231,17 +1272,19 @@ if (window.visualViewport) { visualViewport.addEventListener("resize", fit); fit
 // ---------- hearing about news ----------
 // Keeps one question open to the server, which answers as soon as something changes.
 // The Windows app does this in the background too; elsewhere push messages take over when Roger is closed.
-let hearNow = () => {};
+let hearNow = () => {}, wake = () => {};
+// A line that dropped can leave the open question hanging without an error, so ask again as soon as it's back.
+addEventListener("online", () => { hearNow(); wake(); for (const go of online) go(); online.clear(); });
 async function listen() {
   let since = null, requests = 0, token = "", pulse;
-  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pause = (ms) => new Promise((r) => { wake = r; setTimeout(r, ms); });
   while (true) {
     if (!store.get("token") || (!host && document.hidden)) { await pause(500); continue; }
     if (token !== store.get("token")) { token = store.get("token"); since = null; pulse = undefined; }
-    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 45000);
+    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), document.hidden ? 90000 : 45000);
     hearNow = () => stop.abort();
     try {
-      const out = await api("wait", { since, requests, ...(document.hidden ? {} : { pulse, full: true, open: view.name === "chat" ? view.id : undefined }) }, stop.signal);
+      const out = await api("wait", { since, requests, ...(document.hidden ? { long: true } : { pulse, full: true, open: view.name === "chat" ? view.id : undefined }) }, stop.signal);
       if (token !== store.get("token")) continue;
       const first = since === null, asked = !first && out.requests > requests;
       const changed = !first && (out.latest > since || out.requests !== requests || out.pulse !== pulse);
