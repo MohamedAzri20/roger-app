@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 10;         // raise together with version.json when the screens change
+const SCREENS = 11;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -372,7 +372,7 @@ function callWords(m) {
 function lastLine(c) {
   const m = c.last;
   if (!m) return c.kind === "direct" ? "Say hello" : `${c.people.length} ${c.people.length === 1 ? "person" : "people"}`;
-  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker", call: callWords(m), poll: `Poll: ${m.message}`, video: "Video", file: m.meta.name }[m.kind];
+  const text = { buzz: m.message ? `Buzz: ${m.message}` : "Buzzed", notify: m.message || "Quiet hello", text: m.message, photo: "Photo", voice: "Voice clip", sticker: "Sticker", sound: `Sound: ${soundTitle(m)}`, call: callWords(m), poll: `Poll: ${m.message}`, video: "Video", file: m.meta.name }[m.kind];
   if (m.kind === "info") return infoWords(m);
   return m.mine ? `You: ${text}` : c.kind === "group" ? `${m.name}: ${text}` : text;
 }
@@ -444,8 +444,9 @@ function groupScreen() {
 // ---------- chat ----------
 function stickerBox(m, size = 132) {
   if (m.meta?.big) size *= 1.5;
-  const img = el("img", { alt: m.pack ? m.pack.replace(/-/g, " ") : "Sticker", class: `m-${m.motion || "none"}` });
-  if (m.pack) drawSticker(img, m.pack); else img.src = link(m.media);
+  // Your own stickers can be in a pack too; only Roger's own have no file.
+  const built = m.pack && !m.media, img = el("img", { alt: built ? m.pack.replace(/-/g, " ") : m.name || "Sticker", class: `m-${m.motion || "none"}` });
+  if (built) drawSticker(img, m.pack); else img.src = link(m.media);
   return el("span", { class: "stick", style: `width:${size}px;height:${size}px` }, img);
 }
 function playSound(s) {
@@ -520,7 +521,8 @@ function messageMenu(m) {
     m.message && ["Copy", async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); }],
     m.mine && m.kind === "text" && write && Date.now() - new Date(m.at) < 900000 && ["Edit", () => chatUi.edit(m)],
     file && [m.kind === "file" ? "Save file" : m.kind === "video" ? "Save video" : "Save picture", () => saveFile(m)],
-    m.kind === "sticker" && !m.mine && !m.meta.pack && ["Save sticker", async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }],
+    m.kind === "sticker" && !m.mine && !m.meta.pack && ["Save sticker", async () => { await api("sticker_add", { from_message: m.id, pack: "Saved" }); toast("Saved to your stickers"); }],
+    m.kind === "sound" && !m.mine && m.meta.name && ["Save sound", async () => { await api("sound_add", { from_message: m.id }); toast("Saved to your sounds"); }],
     plain && !c.gone && may(c, "who_edits") && [pinned ? "Unpin" : "Pin", async () => { await api("pin", { id: m.id, on: !pinned }); chatUi?.update(); }],
     c.kind === "group" && m.kind !== "call" && data.me.show_read && ["Seen by", () => { const who = seenBy(m); openSheet("Seen by", who.length ? who.map((p) => el("div", { class: "row" }, row(face(p, 40), p.name, ""))) : el("p", { class: "note" }, "Nobody yet, or they've switched this off.")); }],
     m.kind === "poll" && (m.mine || isAdmin(c)) && !(m.meta.ends && new Date(m.meta.ends) <= new Date()) && ["End poll", async () => { await api("poll_end", { id: m.id }); chatUi?.update(); }],
@@ -570,7 +572,8 @@ function rich(m) {
   }
   return el("p", {}, ...out, m.message.slice(at));
 }
-const shortOf = (m) => m.kind === "text" ? m.message : { photo: "Photo", video: "Video", voice: "Voice clip", sticker: "Sticker", file: m.meta?.name || "File", poll: `Poll: ${m.message}` }[m.kind] || m.message || "Message";
+const soundTitle = (m) => m.meta?.name || Sounds.list[m.meta?.sound]?.[0] || "Sound";
+const shortOf = (m) => m.kind === "text" ? m.message : { photo: "Photo", video: "Video", voice: "Voice clip", sticker: "Sticker", sound: `Sound: ${soundTitle(m)}`, file: m.meta?.name || "File", poll: `Poll: ${m.message}` }[m.kind] || m.message || "Message";
 addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) closeMenu(); });
 
 function makeBubble(m, group) {
@@ -585,15 +588,16 @@ function makeBubble(m, group) {
     const who = m.mine ? "You" : m.name, did = m.kind === "buzz" ? "buzzed" : "sent a quiet hello";
     return el("li", { class: `event ${m.urgent ? "hot" : ""}` }, m.message ? [el("b", {}, m.kind === "buzz" ? `${who} buzzed: ` : `${who}: `), m.message] : `${who} ${did}`, " ", time);
   }
-  const gone = (["photo", "voice", "video", "file"].includes(m.kind) || (m.kind === "sticker" && !m.meta.pack)) && !link(m.media) && !Files.has(m);
+  const gone = (["photo", "voice", "video", "file"].includes(m.kind) || (m.kind === "sticker" && !m.meta.pack)) && !link(m.media) && !Files.has(m) || (m.kind === "sound" && m.meta.sound.includes("/") && !link(m.meta.sound));
   let inside;
   if (gone) inside = el("p", { class: "note" }, m.meta.name ? `${m.meta.name} isn't stored any more.` : "This has expired.");
   else if (m.kind === "photo") inside = el("button", { class: "photo", "aria-label": "Open photo", onclick: () => openPhoto(m) }, el("img", { src: link(m.media), alt: `Photo from ${m.mine ? "you" : m.name}`, loading: "lazy" }));
   else if (m.kind === "voice") inside = voiceBox(m);
   else if (m.kind === "sticker") {
     inside = el("div", { class: "sticky" }, el("button", { class: "bare", "aria-label": "Play sticker", onclick: () => playSound(m.meta.sound) }, stickerBox({ ...m.meta, media: m.media, meta: m.meta })),
-      !m.mine && !m.meta.pack && el("button", { class: "plain", onclick: doing(async () => { await api("sticker_add", { from_message: m.id }); toast("Saved to your stickers"); }) }, "Save"));
-  } else if (m.kind === "video") inside = videoBox(m);
+      !m.mine && !m.meta.pack && el("button", { class: "plain", onclick: doing(async () => { await api("sticker_add", { from_message: m.id, pack: "Saved" }); toast("Saved to your stickers"); }) }, "Save"));
+  } else if (m.kind === "sound") inside = el("button", { class: "soundmsg", "aria-label": `Play ${soundTitle(m)}`, onclick: () => playSound(m.meta.sound) }, el("span", { class: "disc" }, icon("sound")), soundTitle(m));
+  else if (m.kind === "video") inside = videoBox(m);
   else if (m.kind === "file") inside = el("button", { class: "doc", onclick: doing(() => saveFile(m)) }, icon("file"), el("span", { class: "grow" }, el("span", { class: "title" }, m.meta.name), el("span", { class: "note" }, `${Media.sizeWords(m.meta.size)}. ${isIPhone || isAndroid ? "Tap" : "Click"} to save`)));
   else if (m.kind === "poll") inside = pollBox(m);
   else inside = rich(m);
@@ -813,7 +817,10 @@ function chatScreen() {
     showMenu(at.right - 200, at.bottom + 6, [["Notify quietly", () => ring("notify")(e)], ["Buzz 3 times", () => ring("buzz", true)(e)], ["Walkie-talkie", () => go("walkie", { id: c.id })], ["New poll", () => pollSheet(conv(c.id))], ["Search", () => searchSheet(conv(c.id))], ["Details", () => go("info", { id: c.id })]]); } }, icon("more"));
   const photo = el("button", { class: "round", "aria-label": "Share something", title: "Share something", onclick: (e) => { const at = e.currentTarget.getBoundingClientRect();
     showMenu(at.right - 200, at.top - 150, [["Photos and videos", async () => checkFiles(await Media.pickMany("image/*,video/*"))], ["Files", async () => checkFiles(await Media.pickMany())], ["Poll", () => pollSheet(conv(c.id))]]); } }, icon("attach"));
-  const sticker = tool("sticker", "Stickers", async () => stickerSheet((s) => send({ kind: "sticker", ...s })));
+  const sticker = tool("sticker", "Emoji, stickers and sounds", async () => stickerSheet((s) => send(s), (e) => {
+    if (e) { const at = input.selectionStart ?? input.value.length; input.setRangeText(e, at, input.selectionEnd ?? at, "end"); input.dispatchEvent(new Event("input")); }
+    return input.value;
+  }));
   const buzz = el("button", { class: "round fill", "aria-label": "Buzz", title: "Buzz: make their phone vibrate", onclick: ring("buzz") }, icon("buzz"));
   chatBox = el("div", { class: "chat" },
     el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
@@ -1187,7 +1194,7 @@ async function refresh(evenHidden = false, given = null) {
 function arrived(list) {
   const m = list.at(-1);
   if (!m) return;
-  if (m.kind === "sticker") playSound(m.meta.sound);
+  if (m.kind === "sticker" || m.kind === "sound") playSound(m.meta.sound);
   else if (m.kind === "voice" && store.get("autoplay") !== "no" && link(m.media)) Sounds.playUrl(link(m.media)).catch(() => {});
 }
 

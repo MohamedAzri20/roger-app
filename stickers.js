@@ -30,36 +30,125 @@ const nameOf = (pack) => { const x = pack.replace(/-/g, " "); return x[0].toUppe
 const lately = () => { try { return JSON.parse(store.get("stickers") || "[]"); } catch { return []; } };
 function remember(s) { const key = JSON.stringify(s); store.set("stickers", JSON.stringify([s, ...lately().filter((x) => JSON.stringify(x) !== key)].slice(0, 24))); }
 
-function stickerSheet(send) {
-  let tab = lately().length ? "Recent" : "Faces", find = "";
-  const grid = el("div", { class: "grid stickers" }), tabs = el("div", { class: "tabline", role: "tablist" });
-  const search = el("input", { type: "search", placeholder: "Search stickers", "aria-label": "Search stickers", enterKeyHint: "search", oninput: () => { find = search.value.trim().toLowerCase(); paint(); } });
-  const give = async (s, sound) => { sheet.close(); remember(s); playSound(sound); try { await send(s); } catch (e) { toast(e.message); } };
+const lateEmoji = () => (store.get("emojis") || "").split(" ").filter(Boolean);
+let emojiList = null;
+
+// Four tabs: Emoji goes into your message, the other three are sent at once.
+function stickerSheet(send, type) {
+  const TABS = ["Emoji", "Moving", "Stickers", "Sounds"], last = store.get("picktab");
+  let tab = TABS.includes(last) ? last : "Moving", find = "", chip = "";
+  const grid = el("div", { class: "grid stickers" }), tabs = el("div", { class: "picktabs", role: "tablist" }), chips = el("div", { class: "tabline" }), foot = el("p", { class: "note" });
+  const search = el("input", { type: "search", enterKeyHint: "search", oninput: () => { find = search.value.trim().toLowerCase(); paint(); } });
+  const mine = (id) => data.stickers.find((x) => x.id === id), touch = isIPhone || isAndroid;
+  const packs = () => [...new Set(data.stickers.map((s) => s.pack).filter(Boolean))];
+  const fits = (words) => find.split(/\s+/).every((w) => ` ${words.toLowerCase()}`.includes(` ${w}`));
+  const give = async (s, sound) => { sheet.close(); remember(s); playSound(sound); try { await send({ kind: "sticker", ...s }); } catch (e) { toast(e.message); } };
+  const head = (words, ...more) => el("h3", { class: "pickhead" }, words, ...more);
+
   // One tap sends it. Holding it, or a right click, changes it first.
-  function cell(s, mineOne) {
-    const sound = mineOne ? mineOne.sound : s.sound, b = el("button", { class: "bare", "aria-label": mineOne ? "Send your sticker" : nameOf(s.pack), title: mineOne ? "" : nameOf(s.pack) }, stickerBox(mineOne || s, 64));
+  function cell(s, own) {
+    const sound = own ? own.sound : s.sound, name = own ? own.name || "Your sticker" : nameOf(s.pack), b = el("button", { class: "bare", "aria-label": sound ? `${name}, with sound` : name, title: name }, stickerBox(own || s, 68), sound && el("span", { class: "loud" }, icon("sound")));
     let timer, held = false;
-    const change = () => { held = true; navigator.vibrate?.(20); mineOne ? ownOptions(mineOne) : options(s); };
+    const change = () => { held = true; navigator.vibrate?.(20); own ? ownOptions(own) : options(s); };
     b.addEventListener("pointerdown", (e) => { held = false; if (e.pointerType !== "mouse") timer = setTimeout(change, 450); });
     for (const ev of ["pointerup", "pointercancel", "pointerleave", "pointermove"]) b.addEventListener(ev, (e) => { if (ev !== "pointermove" || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(timer); });
     b.addEventListener("contextmenu", (e) => { e.preventDefault(); clearTimeout(timer); if (!held) change(); });
     b.addEventListener("click", () => { if (!held) give(s, sound); });
     return b;
   }
-  const mine = (id) => data.stickers.find((x) => x.id === id);
-  function paint() {
-    const names = [...(lately().length ? ["Recent"] : []), "Yours", ...Object.keys(PACKS)];
-    tabs.hidden = !!find;
-    tabs.replaceChildren(...names.map((n) => el("button", { role: "tab", "aria-selected": String(n === tab), onclick: () => { tab = n; paint(); grid.scrollTop = 0; } }, n)));
-    let cells;
-    if (find) {
-      cells = Object.values(PACKS).flat().filter((s) => find.split(/\s+/).every((w) => ` ${s.pack.replace(/-/g, " ")} ${ALSO[s.pack] || ""}`.includes(` ${w}`))).map((s) => cell(s));
-      if (!cells.length) cells = [el("p", { class: "note wide-note" }, "No sticker with that name. Try another word, or make your own.")];
-    } else if (tab === "Yours") cells = [make("image", "From a picture", "maker"), make("word", "From words", "words"), ...data.stickers.map((s) => cell({ sticker: s.id }, s))];
-    else cells = tab === "Recent" ? lately().map((s) => s.sticker ? mine(s.sticker) && cell(s, mine(s.sticker)) : cell(s)).filter(Boolean) : PACKS[tab].map((s) => cell(s));
-    grid.replaceChildren(...cells);
+  const chipRow = (names) => chips.replaceChildren(...names.map((n) => el("button", { "aria-pressed": String(n === chip), onclick: () => { chip = n; paint(); grid.scrollTop = 0; } }, n || "All")));
+  const nothing = (words) => el("p", { class: "note wide-note" }, words);
+
+  function emoji() {
+    if (!emojiList) {
+      fetch("emoji.json").then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((x) => { emojiList = x; if (tab === "Emoji") paint(); }).catch(() => grid.replaceChildren(nothing("The emoji didn't load. Check your connection and try again.")));
+      return [];
+    }
+    // Windows has no pictures for country flags.
+    const groups = Object.keys(emojiList).filter((g) => g !== "Flags" || device === "phone"), late = lateEmoji();
+    if (!groups.includes(chip) && chip !== "Recent") chip = late.length ? "Recent" : groups[0];
+    chipRow([...(late.length ? ["Recent"] : []), ...groups]);
+    const one = ([e, name]) => el("button", { class: "emoji", title: name, "aria-label": name, onclick: () => { type(e); store.set("emojis", [e, ...lateEmoji().filter((x) => x !== e)].slice(0, 40).join(" ")); told(); } }, e);
+    const list = find ? groups.flatMap((g) => emojiList[g]).filter(([, name]) => fits(name)).slice(0, 200) : chip === "Recent" ? late.map((e) => [e, e]) : emojiList[chip];
+    return list.length ? list.map(one) : [nothing("No emoji with that name.")];
   }
-  const make = (pic, label, where) => el("button", { class: "make", onclick: () => { sheet.close(); go(where, { back: view }); } }, icon(pic), label);
+  function moving() {
+    const names = Object.keys(PACKS), late = lately().filter((s) => s.pack);
+    if (!names.includes(chip)) chip = "";
+    chipRow(["", ...names]);
+    if (find) { const hits = Object.values(PACKS).flat().filter((s) => fits(`${s.pack.replace(/-/g, " ")} ${ALSO[s.pack] || ""}`)); return hits.length ? hits.map((s) => cell(s)) : [nothing("Nothing with that name. Try another word.")]; }
+    if (chip) return PACKS[chip].map((s) => cell(s));
+    return [...(late.length ? [head("Recent"), ...late.slice(0, 12).map((s) => cell(s))] : []), ...names.flatMap((n) => [head(n), ...PACKS[n].map((s) => cell(s))])];
+  }
+  function own() {
+    const names = packs(), late = lately().filter((s) => s.sticker && mine(s.sticker)), cellOf = (s) => cell({ sticker: s.id }, s);
+    if (!names.includes(chip)) chip = "";
+    chipRow(["", ...names]);
+    const add = el("button", { class: "make", onclick: () => addSheet(chip) }, icon("plus"), "Add");
+    if (!data.stickers.length) return [add, nothing("Add your own memes, photos and GIFs, many at once, and sort them into packs. You can also save stickers that friends send you.")];
+    if (find) { const hits = data.stickers.filter((s) => fits(`${s.name} ${s.pack}`)); return hits.length ? hits.map(cellOf) : [nothing("No sticker with that name. Hold a sticker to give it one.")]; }
+    if (chip) return [head(chip, el("button", { class: "plain", onclick: () => packSheet(chip) }, "Edit pack")), add, ...data.stickers.filter((s) => s.pack === chip).map(cellOf)];
+    const loose = data.stickers.filter((s) => !s.pack);
+    return [...(late.length ? [head("Recent"), ...late.slice(0, 12).map((s) => cell(s, mine(s.sticker)))] : []), head(names.length ? "Not in a pack" : "Yours"), add, ...loose.map(cellOf), ...names.flatMap((n) => [head(n), ...data.stickers.filter((s) => s.pack === n).map(cellOf)])];
+  }
+  function sounds() {
+    chips.replaceChildren();
+    const post = async (s, sound) => { sheet.close(); playSound(sound); try { await send({ kind: "sound", ...s }); } catch (e) { toast(e.message); } };
+    const one = (name, sound, s, more) => el("div", { class: "soundone" }, el("button", { onclick: () => playSound(sound), "aria-label": `Listen to ${name}` }, icon("play"), el("span", {}, name)), more, el("button", { class: "small", onclick: () => post(s, sound) }, "Send"));
+    const ours = data.sounds.filter((s) => !find || fits(s.name)), built = Object.entries(Sounds.list).filter(([, [n]]) => !find || fits(n));
+    const record = el("button", { class: "wide", type: "button" }, "Hold to record");
+    holdToTalk(record, () => true, async (c) => { const cut = await Media.toWav(c.blob, 15, 24000); await api("sound_add", { media: await upload(cut.blob), name: `Recording ${data.sounds.length + 1}`, seconds: cut.seconds }); paint(); });
+    record.addEventListener("talk", ({ detail }) => { record.textContent = detail === "live" ? "Recording. Let go to stop" : "Hold to record"; });
+    return [
+      !find && el("div", { class: "two soundadd" }, el("button", { class: "wide", onclick: doing(async () => { const f = await Media.pickSound(); if (!f) return; const c = await Media.toWav(f, 15, 24000); await api("sound_add", { media: await upload(c.blob), name: f.name.replace(/\.[^.]+$/, "").slice(0, 40), seconds: c.seconds }); paint(); }) }, "Add a sound file"), record),
+      ours.length > 0 && head("Yours"), ...ours.map((s) => one(s.name, s.media, { id: s.id }, el("button", { class: "plain stop", onclick: sure("Tap again", async () => { await api("sound_delete", { id: s.id }); paint(); }) }, "Delete"))),
+      built.length > 0 && head("Roger's sounds"), ...built.map(([id, [name]]) => one(name, id, { sound: id })),
+      !ours.length && !built.length && nothing("No sound with that name.")].filter(Boolean);
+  }
+  function told() { const now = type(); foot.textContent = tab === "Emoji" ? (now ? `Your message: ${now}` : "Tap an emoji to put it in your message.") : tab === "Sounds" ? "They hear it when it arrives, if the chat is open." : touch ? "Tap to send. Hold to change the movement, size or sound." : "Click to send. Right click to change the movement, size or sound."; }
+  function paint() {
+    tabs.replaceChildren(...TABS.map((n) => el("button", { role: "tab", "aria-selected": String(n === tab), onclick: () => { tab = n; chip = find = search.value = ""; store.set("picktab", n); paint(); grid.scrollTop = 0; } }, n)));
+    const words = { Emoji: "Search emoji", Moving: "Search moving stickers", Stickers: "Search your stickers", Sounds: "Search sounds" }[tab];
+    search.placeholder = words; search.setAttribute("aria-label", words);
+    grid.className = `grid stickers is-${tab.toLowerCase()}`;
+    grid.replaceChildren(...{ Emoji: emoji, Moving: moving, Stickers: own, Sounds: sounds }[tab]());
+    chips.hidden = !!find || chips.childElementCount < 2;
+    told();
+  }
+
+  // ---- adding ----
+  function addSheet(pack) {
+    const away = (where) => { sheet.close(); go(where, { back: view, pack }); };
+    openSheet("Add stickers", el("section", { class: "list" },
+      el("button", { class: "main", onclick: doing(async () => { const files = await Media.pickMany("image/*"); if (files.length) nameSheet(files, pack); }) }, "Add pictures and GIFs"),
+      el("button", { class: "wide", onclick: () => away("maker") }, "Cut one out of a photo"), el("button", { class: "wide", onclick: () => away("words") }, "Make one from words"), el("button", { class: "plain", onclick: open }, "Back")),
+      el("p", { class: "note" }, "Only add pictures you're happy to share. Friends can save what you send."));
+  }
+  function nameSheet(files, pack) {
+    const input = el("input", { type: "text", maxLength: 24, value: pack || "", placeholder: "Cats and dogs", id: "packname", autocomplete: "off" }); input.value = pack || "";
+    const said = el("p", { class: "note", role: "status" }, `${files.length} ${files.length === 1 ? "picture" : "pictures"} chosen.`);
+    const save = el("button", { class: "main", onclick: doing(async () => {
+      const done = [], missed = [];
+      for (const [i, f] of files.entries()) {
+        said.textContent = `Adding ${i + 1} of ${files.length}`;
+        try { done.push({ media: await upload(await Media.small(f)), name: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/^(img|image|dsc|whatsapp image|screenshot)\b.*$/i, "").trim().slice(0, 40) }); }
+        catch (e) { missed.push(`${f.name}: ${e.message}`); }
+      }
+      for (let i = 0; i < done.length; i += 50) await api("sticker_add", { many: done.slice(i, i + 50), pack: input.value.trim() });
+      if (done.length) { chip = input.value.trim(); tab = "Stickers"; open(); }
+      if (missed.length) toast(`${missed.length} couldn't be added. ${missed[0]}`); else toast(done.length === 1 ? "Sticker added" : `${done.length} stickers added`);
+    }) }, "Add");
+    openSheet("Which pack?", el("label", { for: "packname" }, "Pack name"), input, packs().length > 0 && el("div", { class: "tabline" }, packs().map((n) => el("button", { onclick: () => { input.value = n; } }, n))),
+      el("p", { class: "note" }, "Leave it empty to add them without a pack."), said, el("div", { class: "two" }, el("button", { class: "wide", onclick: open }, "Cancel"), save));
+  }
+  function packSheet(pack) {
+    const input = el("input", { type: "text", maxLength: 24, "aria-label": "Pack name" }), count = data.stickers.filter((s) => s.pack === pack).length; input.value = pack;
+    openSheet("Edit pack", el("form", { class: "inline", onsubmit: doing(async () => { const to = input.value.trim(); if (!to) throw new Error("Give the pack a name."); await api("pack_rename", { pack, to }); chip = to; open(); }) }, input, el("button", { class: "small" }, "Rename")),
+      el("section", { class: "list" }, el("button", { class: "wide", onclick: doing(async () => { await api("pack_rename", { pack, to: "" }); open(); }) }, "Keep the stickers, remove the pack"),
+        el("button", { class: "plain stop", onclick: sure(`Tap again to delete ${count} ${count === 1 ? "sticker" : "stickers"}`, async () => { await api("pack_delete", { pack, sure: true }); open(); }) }, "Delete the pack and its stickers"), el("button", { class: "plain", onclick: open }, "Back")));
+  }
+
+  // ---- changing one ----
   function options(s) {
     let { motion, sound } = s, big = !!s.big;
     const box = el("div", { class: "sample" }), show = () => box.replaceChildren(stickerBox({ pack: s.pack, motion, meta: { big } }, 84));
@@ -69,21 +158,24 @@ function stickerSheet(send) {
       el("div", { class: "two" }, el("button", { class: "wide", onclick: open }, "Back"), el("button", { class: "main", onclick: () => give({ pack: s.pack, motion, sound, ...(big ? { big } : {}) }, sound) }, "Send")));
   }
   function ownOptions(s) {
-    openSheet("Your sticker", el("div", { class: "sample" }, stickerBox(s, 118)), el("div", { class: "two" }, el("button", { class: "wide", onclick: open }, "Back"), el("button", { class: "main", onclick: () => give({ sticker: s.id }, s.sound) }, "Send")),
-      el("h3", {}, "Movement"), choices(MOTIONS, s.motion || "none", doingChoice(async (m) => { await api("sticker_edit", { sticker: s.id, motion: m, sound: s.sound }); ownOptions(mine(s.id)); })),
-      el("h3", {}, "Sound"), soundField(s.sound, async (sound) => { await api("sticker_edit", { sticker: s.id, motion: s.motion, sound }); toast("Sticker saved"); s = mine(s.id) || s; }, 8),
+    const edit = async (change) => { await api("sticker_edit", { sticker: s.id, ...change }); s = mine(s.id) || s; };
+    const name = el("input", { type: "text", maxLength: 40, id: "stickername", placeholder: "Sad cat" }), pack = el("input", { type: "text", maxLength: 24, id: "stickerpack", placeholder: "No pack" }), list = el("datalist", { id: "packlist" }, packs().map((n) => el("option", { value: n })));
+    name.value = s.name || ""; pack.value = s.pack || ""; pack.setAttribute("list", "packlist");
+    const sample = el("div", { class: "sample" }, stickerBox(s, 118));
+    openSheet("Your sticker", sample, el("div", { class: "two" }, el("button", { class: "wide", onclick: open }, "Back"), el("button", { class: "main", onclick: () => give({ sticker: s.id }, s.sound) }, "Send")),
+      el("form", { class: "naming", onsubmit: doing(async () => { await edit({ name: name.value, pack: pack.value }); toast("Sticker saved"); }) }, el("label", { for: "stickername" }, "Name, for searching"), name, el("label", { for: "stickerpack" }, "Pack"), pack, list, el("button", { class: "wide" }, "Save name and pack")),
+      el("h3", {}, "Movement"), choices(MOTIONS, s.motion || "none", doingChoice(async (motion) => { await edit({ motion }); sample.replaceChildren(stickerBox(s, 118)); })),
+      el("h3", {}, "Sound"), soundField(s.sound, async (sound) => { await edit({ sound }); toast("Sticker saved"); }, 8),
       el("button", { class: "plain stop", onclick: sure("Tap again to delete", async () => { await api("sticker_delete", { sticker: s.id }); open(); }) }, "Delete sticker"));
   }
-  function open() {
-    openSheet("Stickers", search, tabs, grid, el("p", { class: "note" }, isIPhone || isAndroid ? "Tap to send. Hold to change the movement, size or sound." : "Click to send. Right click to change the movement, size or sound."));
-    sheet.className = "picker"; paint();
-  }
+  function open() { find = search.value = ""; openSheet("", search, chips, grid, foot); sheet.querySelector(".top h2").replaceWith(tabs); sheet.className = "picker"; sheet.setAttribute("aria-label", "Emoji, stickers and sounds"); paint(); }
   open();
 }
 const soundNames = () => ({ "": "None", ...Object.fromEntries(Object.entries(Sounds.list).map(([k, [n]]) => [k, n])) });
 
 // The second half of making one: movement and sound. pic gives the picture.
 function finishSticker(pic, back) {
+  const pack = view.pack || "";
   let motion = "bounce", sound = "", clip = null;
   const sample = el("img", { alt: "Preview" }), hear = el("button", { class: "wide", type: "button" }, "Hold to record a sound"), file = el("button", { class: "wide", type: "button" }, "Choose a sound file");
   const reset = () => { hear.textContent = "Hold to record a sound"; file.textContent = "Choose a sound file"; };
@@ -99,7 +191,7 @@ function finishSticker(pic, back) {
     el("div", { class: "sample" }, sample), el("button", { class: "wide", onclick: () => show() }, "Preview"),
     el("button", { class: "main", onclick: doing(async () => {
       const media = await upload(await pic.result());
-      await api("sticker_add", { media, motion, sound: clip ? await upload(clip.blob) : sound });
+      await api("sticker_add", { media, motion, sound: clip ? await upload(clip.blob) : sound, pack });
       toast("Sticker saved"); go(back.name, back);
     }) }, "Save sticker"));
   box.show = () => show(false);

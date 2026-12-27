@@ -365,3 +365,14 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 @media (max-width: 350px) { .chat header .round { width: 38px; height: 38px; } .chat header { gap: 4px; } }
 .sidebuttons { display: flex; align-items: center; gap: 8px; min-width: 0; } .soundfield { display: grid; gap: 10px; } .soundfield .two { margin: 0; } .profile-pic { border-radius: 50%; } .sounding { animation: pulse .5s ease-in-out 2; } .chat-sounds .line { min-height: 54px; }
 .face.pictured { background: none; } .face.pictured img { border-radius: 50%; }
+/* ---- emoji, moving, stickers, sounds ---- */
+.picktabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 10px; } .picktabs button { min-height: 40px; border-radius: 20px; font-weight: 600; padding: 0 4px; } .picktabs [aria-selected=true] { background: var(--accent); color: var(--on); }
+.picker .tabline button { background: var(--soft); } .picker .tabline [aria-pressed=true] { background: var(--ink); color: var(--back); }
+.stickers .bare { position: relative; } .pickhead { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; margin: 8px 2px 0 !important; font-size: .88em; color: var(--quiet); } .pickhead .plain { min-height: 30px; padding: 0 6px; }
+.loud { position: absolute; right: 1px; bottom: 1px; width: 22px; height: 22px; border-radius: 50%; background: rgb(6 8 15 / .72); color: #fff; display: grid; place-items: center; pointer-events: none; } .loud .icon { width: 13px; height: 13px; }
+.stickers .make { min-height: 74px; } .stickers.is-emoji { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 2px; } .emoji { min-height: 42px; font-size: 25px; line-height: 1; border-radius: 10px; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; } .emoji:hover { background: var(--soft); }
+.stickers.is-sounds { grid-template-columns: 1fr; gap: 2px; } .stickers.is-sounds .soundone { gap: 6px; } .soundadd { margin: 0 0 4px !important; }
+.soundmsg { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 2px 6px 2px 0; font-weight: 600; color: inherit; } .disc { width: 38px; height: 38px; border-radius: 50%; background: rgb(127 127 127 / .24); display: grid; place-items: center; flex: none; } .naming { display: grid; gap: 6px; margin-top: 12px; }
+.picker .top { gap: 10px; } .picker .picktabs { flex: 1; margin: 0; }
+.picker .picktabs { min-width: 0; } .picker .top .plain { padding: 0 8px; } @media (max-width: 380px) { .picktabs { gap: 0; } .picktabs button { font-size: 14px; min-width: 0; } }
+.picker .top { margin-bottom: 12px; } .picker .is-sounds { margin-top: 12px; }

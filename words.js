@@ -11,6 +11,7 @@ function notificationWords(d) {
     case "photo": return [`${who}${where}`, "Sent a photo"];
     case "voice": return [`${who}${where}`, "Sent a voice clip. Tap to listen."];
     case "sticker": return [`${who}${where}`, "Sent a sticker"];
+    case "sound": return [`${who}${where}`, "Sent a sound"];
     case "video": return [`${who}${where}`, "Sent a video"];
     case "file": return [`${who}${where}`, `Sent a file${d.message ? `: ${d.message}` : ""}`];
     case "poll": return [`${who}${where}`, `Poll: ${d.message}`];

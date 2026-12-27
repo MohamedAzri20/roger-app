@@ -213,5 +213,19 @@ const Media = (() => {
     };
   }
 
-  return { pick, pickMany, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
+  // A sticker from any picture: at most 360 pixels, see-through parts kept, moving ones left alone.
+  async function small(f) {
+    const start = new Uint8Array(await f.slice(0, 64).arrayBuffer()), moves = await isGif(f) || String.fromCharCode(...start).includes("ANIM");
+    if (moves) { if (f.size > MAX) throw new Error("Moving pictures can be up to 3 MB."); return f; }
+    let img;
+    try { img = await load(f); } catch { throw new Error("This kind of picture can't be opened."); }
+    const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    let clear = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { clear = true; break; }
+    return toBlob(c, clear ? "image/png" : "image/jpeg", 0.86);
+  }
+  return { pick, pickMany, small, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
 })();
