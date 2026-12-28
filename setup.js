@@ -5,7 +5,7 @@
 // Always through here, so a "no" gets help that fits the device instead of a dead end.
 const savedDevice = (kind) => store.get(kind) ? { deviceId: { ideal: store.get(kind) } } : {};
 const micWish = () => ({ echoCancellation: true, noiseSuppression: store.get("noise") !== "no", autoGainControl: true, channelCount: { ideal: 1 }, sampleRate: { ideal: 48000 }, ...savedDevice("mic") });
-const camWish = (front = true) => ({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, ...(device === "phone" ? { facingMode: front ? "user" : "environment" } : savedDevice("cam")) });
+const camWish = (front = true) => ({ width: { ideal: isIPhone || isAndroid ? 1280 : 1920 }, height: { ideal: isIPhone || isAndroid ? 720 : 1080 }, frameRate: { ideal: 30 }, ...(device === "phone" ? { facingMode: front ? "user" : "environment" } : savedDevice("cam")) });
 async function openMedia(wish) {
   const what = wish.audio ? "microphone" : "camera";
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the microphone or camera.");

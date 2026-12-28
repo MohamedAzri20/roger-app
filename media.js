@@ -75,20 +75,25 @@ const Media = (() => {
     return from;
   }
 
-  // Photos go out at up to 1600 pixels, which also drops their hidden location data.
+  // Photos go out at up to 2048 pixels and about 1 MB, which also drops their hidden location data.
   async function shrink(blob) {
     if (await isGif(blob)) {
       if (blob.size > MAX) throw new Error("That GIF is too big. The limit is 3 MB.");
       return blob;
     }
-    const img = await load(blob), k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-    const g = c.getContext("2d");
-    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-    g.imageSmoothingQuality = "high"; g.drawImage(halved(img, k), 0, 0, c.width, c.height);
+    const img = await load(blob), long = Math.max(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas"), g = c.getContext("2d");
+    let small;
+    // Squeezing a busy picture hard looks worse than making it a bit smaller, so it steps down in size first.
+    for (const most of [2048, 1600]) {
+      const k = Math.min(1, most / long);
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.imageSmoothingQuality = "high"; g.drawImage(halved(img, k), 0, 0, c.width, c.height);
+      for (const q of [0.9, 0.86, 0.82]) { small = await toBlob(c, "image/jpeg", q); if (small.size <= 1.05 * 1024 * 1024) break; }
+      if (small.size <= 1.05 * 1024 * 1024) break;
+    }
     URL.revokeObjectURL(img.src);
-    return toBlob(c, "image/jpeg", 0.82);
+    return small;
   }
 
   // A square you drag and pinch the picture in. shape: "square", "circle" or "draw".
@@ -199,15 +204,21 @@ const Media = (() => {
   }
 
   // Any sound the browser can open, cut to length and made small enough to keep or send.
-  async function toWav(blob, most, rate) {
+  async function toWav(blob, most, rate, lift) {
     let full;
     try { full = await Sounds.audio().decodeAudioData(await blob.arrayBuffer()); } catch { throw new Error("That sound couldn't be opened. Try an MP3 or WAV file."); }
     const seconds = Math.min(most, full.duration), off = new OfflineAudioContext(1, Math.max(1, Math.ceil(seconds * rate)), rate);
     const s = off.createBufferSource(), g = off.createGain(); s.buffer = full; s.connect(g).connect(off.destination);
     if (full.duration > most) { g.gain.setValueAtTime(1, most - .4); g.gain.linearRampToValueAtTime(0, most); }
     s.start();
-    const out = await off.startRendering();
-    return { blob: wav(out.getChannelData(0), rate), seconds: Math.max(1, Math.round(seconds)) };
+    const out = await off.startRendering(), sound = out.getChannelData(0);
+    if (lift) { // a quiet voice comes up to a normal level, never so far that it only lifts hiss
+      let top = 0;
+      for (const v of sound) top = Math.max(top, Math.abs(v));
+      const up = top > .02 ? Math.min(5, .85 / top) : 1;
+      if (up > 1.1) for (let i = 0; i < sound.length; i++) sound[i] *= up;
+    }
+    return { blob: wav(sound, rate), seconds: Math.max(1, Math.round(seconds)) };
   }
   function pickSound() {
     return new Promise((ok) => {
@@ -221,7 +232,7 @@ const Media = (() => {
   async function record() {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error("This browser can't record sound.");
     const stream = await openMedia({ audio: micWish() });
-    const rec = new MediaRecorder(stream), parts = [], began = Date.now();
+    const rec = new MediaRecorder(stream, { audioBitsPerSecond: 128000 }), parts = [], began = Date.now();
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     const ended = new Promise((done) => rec.onstop = done);
     rec.start();
@@ -235,24 +246,25 @@ const Media = (() => {
       async stop() {
         await close();
         if (Date.now() - began < 500) return null;
-        return toWav(new Blob(parts, { type: rec.mimeType }), 31, 24000);
+        return toWav(new Blob(parts, { type: rec.mimeType }), 31, 24000, true);
       },
     };
   }
 
-  // A sticker from any picture: at most 360 pixels, see-through parts kept, moving ones left alone.
+  // A sticker from any picture: at most 512 pixels, see-through parts kept, moving ones left alone.
   async function small(f) {
     const start = new Uint8Array(await f.slice(0, 64).arrayBuffer()), moves = await isGif(f) || String.fromCharCode(...start).includes("ANIM");
     if (moves) { if (f.size > MAX) throw new Error("Moving pictures can be up to 3 MB."); return f; }
     let img;
     try { img = await load(f); } catch { throw new Error("This kind of picture can't be opened."); }
-    const k = Math.min(1, 360 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    const k = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+    const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(halved(img, k), 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
     const px = g.getImageData(0, 0, c.width, c.height).data;
     let clear = false;
     for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { clear = true; break; }
-    return toBlob(c, clear ? "image/png" : "image/jpeg", 0.86);
+    // WebP keeps see-through parts at a fraction of the size. iPhones can't make it and give a PNG by themselves.
+    return clear ? toBlob(c, "image/webp", 0.92) : toBlob(c, "image/jpeg", 0.9);
   }
   return { pick, pickMany, small, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
 })();

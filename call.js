@@ -11,7 +11,12 @@ const Calls = (() => {
 
   // ---- microphone and camera ----
   const getMic = async () => (await openMedia({ audio: micWish() })).getAudioTracks()[0];
-  const getCam = async (front = true) => (await openMedia({ video: camWish(front) })).getVideoTracks()[0];
+  const getCam = async (front = true) => {
+    const cam = (await openMedia({ video: camWish(front) })).getVideoTracks()[0], now = cam.getSettings?.() || {};
+    // Some cameras only manage full HD at a stutter. Smooth beats sharp then.
+    if (now.height > 720 && now.frameRate < 24) await cam.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }).catch(() => {});
+    return cam;
+  };
   const mine = () => ({ mic: s.micOn, cam: !!s.cam, screen: !!s.screen });
   const tellState = () => api("call_state", { peer: s.peer, state: mine() }).catch(() => {});
   const send = (to, data) => api("call_signal", { peer: s.peer, to, data }).catch((e) => console.warn(e.message));
@@ -49,7 +54,10 @@ const Calls = (() => {
     // The voice goes first when the connection is weak.
     await set(p.audio, (x, e) => { e.maxBitrate = 64000; e.priority = e.networkPriority = "high"; });
     await set(p.video, (x, e) => {
-      e.maxBitrate = screen ? 4_000_000 : [3_500_000, 1_800_000, 1_200_000][count - 1] || 1_200_000;
+      const tall = s?.cam?.getSettings?.().height || 720;
+      // Full HD only for a call between two. With more people each one gets at most 720 lines.
+      if (!screen) e.scaleResolutionDownBy = count > 1 && tall > 720 ? tall / 720 : 1; else e.scaleResolutionDownBy = 1;
+      e.maxBitrate = screen ? 4_000_000 : [tall > 720 ? 5_000_000 : 3_500_000, 1_800_000, 1_200_000][count - 1] || 1_200_000;
       e.priority = e.networkPriority = "low";
       x.degradationPreference = screen ? "maintain-resolution" : "balanced";
     });
