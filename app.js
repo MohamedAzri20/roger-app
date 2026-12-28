@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 13;         // raise together with version.json when the screens change
+const SCREENS = 14;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -383,7 +383,7 @@ function paintSide() {
     el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 38)));
   const column = at === "settings" ? sideUi.settings : sideUi.chats;
   if (side.lastChild !== column) side.replaceChildren(sideUi.rail, column);
-  if (at === "settings") return column.replaceChildren(el("header", { class: "bar" }, el("h1", {}, "Settings")), el("div", { class: "list" }, settingsNav()));
+  if (at === "settings") return column.replaceChildren(el("header", { class: "bar" }, el("h1", {}, "Settings")), el("div", { class: "list setnav" }, settingsNav()));
   sideUi.head.textContent = around().length ? "Here now" : "Chats";
   sideUi.strip.replaceChildren(hereStrip() || "");
   const want = search.trim().toLowerCase(), found = data.convs.filter((c) => c.name.toLowerCase().includes(want));
@@ -977,7 +977,7 @@ function walkieScreen() {
 function openSheet(title, ...kids) {
   sheet.className = "";
   sheet.setAttribute("aria-label", title);
-  sheet.replaceChildren(el("div", { class: "top" }, el("h2", {}, title), el("button", { class: "plain", onclick: () => sheet.close() }, "Done")), ...kids);
+  sheet.replaceChildren(el("div", { class: "top" }, el("h2", {}, title), el("button", { class: "plain", onclick: () => sheet.close() }, "Done")), ...kids.flat(2).filter((k) => k || k === 0));
   if (!sheet.open) sheet.showModal();
 }
 sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
@@ -1028,27 +1028,41 @@ function soundCheck() {
 }
 const PARTS = {
   look: ["Look", "palette", () => (pictureOf() === "own" ? "My picture" : PICTURES[pictureOf()].name)],
-  notify: ["Notifications", "bell", () => (canPush && !data.me.subscribed ? "Off on this device" : data.me.push_buzz && data.me.push_msgs ? "All on" : "Some off")],
-  quiet: ["Quiet hours", "moon", () => (data.me.quiet_on ? `${hhmm(data.me.quiet_from)} to ${hhmm(data.me.quiet_to)}` : "Off")],
-  sounds: ["Sound and camera", "sound", () => `Ringtone: ${soundName("ring", soundNow("ring"))}`],
-  devices: ["Devices", "laptop", () => (host ? "This computer" : "Phone and computer")],
-  privacy: ["Privacy and account", "lock", () => (data.me.show_online ? "Friends see when you're here" : "Your status is hidden")],
-  updates: ["Updates", "refresh", () => (update ? "A new version is ready" : "Newest version")],
+  notify: ["Notifications", "bell", () => (canPush && !data.me.subscribed ? "Off here" : data.me.push_buzz && data.me.push_msgs ? "All on" : "Some off")],
+  quiet: ["Quiet hours", "moon", () => (data.me.quiet_on ? `${oclock(data.me.quiet_from)} to ${oclock(data.me.quiet_to)}` : "Off")],
+  sounds: ["Sound and camera", "sound", () => soundName("ring", soundNow("ring"))],
+  devices: ["Devices", "laptop", () => (host ? "This computer" : "")],
+  privacy: ["Privacy and account", "people", () => ""],
+  updates: ["Updates", "refresh", () => (update ? "New version" : "Newest")],
 };
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const partNow = () => view.name === "settings" ? view.part || (wide() ? "look" : "") : { computer: "devices", delete: "privacy", recovery: "privacy", profile: "profile" }[view.name];
+const oclock = (m) => clock(new Date(2026, 0, 5, Math.floor(m / 60), m % 60)); // as this phone writes it
+const partNow = () => view.name === "settings" ? view.part || (wide() ? "look" : "") : { computer: "devices", delete: "privacy", recovery: "recovery", profile: "profile" }[view.name];
+const HUES = { notify: "#E5636B", quiet: "#9A7CF0", sounds: "#4C8DF5", devices: "#33A98C", privacy: "#7288B0", recovery: "#D99A2B", updates: "#8B93A3" };
+const navIcon = (part, pic) => el("span", { class: "badge-icon", style: `--hue:${HUES[part]}` }, icon(pic));
+const setMe = (change) => doing(async () => { await api("settings", change); render(); });
+// Tiles switch something with one tap. Rows only open a page.
 function settingsNav() {
-  const now = partNow(), item = (part, left, title, note, open, hot) => el("button", { class: "row nav", "aria-current": now === part ? "true" : false, onclick: open },
-    left, el("span", { class: "grow" }, el("span", { class: "title" }, title), el("span", { class: "note" }, note)), hot && badge(1), !wide() && icon("next"));
-  return [item("profile", seen(data.me, 44), data.me.name, "Name, picture and friend code", () => go("profile")),
-    ...Object.entries(PARTS).map(([part, [title, pic, note]]) => item(part, icon(pic), title, note(), () => go("settings", { part }), part === "updates" && update))];
+  const now = partNow(), p = pictureOf(), url = pictureUrl(p, isDark());
+  const item = (part, title, pic, value, open, hot) => el("button", { class: "row nav", "aria-current": now === part ? "true" : false, onclick: open }, navIcon(part, pic), el("span", { class: "title" }, title), el("span", { class: "value" }, value), hot && badge(1), !wide() && icon("next"));
+  const row = (part) => item(part, PARTS[part][0], PARTS[part][1], wide() && part === "quiet" && data.me.quiet_on ? "On" : PARTS[part][2](), () => go("settings", { part }), part === "updates" && update);
+  const tile = (pic, title, note, on, change) => el("button", { class: "tile2", role: "switch", "aria-checked": String(!!on), onclick: setMe(change) }, icon(pic), el("span", {}, el("b", {}, title), el("span", { class: "note" }, note)));
+  return [
+    el("button", { class: "row nav me", "aria-current": now === "profile" ? "true" : false, onclick: () => go("profile") }, seen(data.me, 54), el("span", { class: "grow" }, el("span", { class: "title" }, data.me.name), el("span", { class: "note" }, data.me.about || "Name, picture and friend code")), !wide() && icon("next")),
+    el("button", { class: `nav looktile ${url ? "" : "flat"}`, "aria-current": now === "look" ? "true" : false, style: url ? `background-image:url("${url}")` : "", onclick: () => go("settings", { part: "look" }) }, el("span", {}, el("span", { class: "title" }, "Look"), el("span", { class: "note" }, `${PARTS.look[2]()}, ${ACCENTS[store.get("accent")] ? store.get("accent") : "Amber"}, ${BUTTONS[buttonsOf()][0]} buttons`))),
+    el("div", { class: "tiles2" }, tile("moon", "Quiet hours", data.me.quiet_on ? (quietNow() ? `On, until ${oclock(data.me.quiet_to)}` : `From ${oclock(data.me.quiet_from)}`) : "Off", data.me.quiet_on, { quiet_on: !data.me.quiet_on }),
+      tile("people", "Online status", data.me.show_online ? "Friends see you" : "Hidden", data.me.show_online, { show_online: !data.me.show_online })),
+    el("div", { class: "group" }, row("notify"), row("sounds"), row("quiet")),
+    el("div", { class: "group" }, row("devices"), row("privacy"), item("recovery", "Recovery code", "lock", data.me.recovery ? "Made" : wide() ? "" : "Not made yet", () => go("recovery"), !data.me.recovery && data.convs.length > 0)),
+    el("div", { class: "group" }, row("updates"))];
 }
 function settingsScreen() {
-  const part = partNow();
-  if (!part) return page("Settings", { tab: "settings" }, el("div", { class: "list" }, settingsNav()));
-  const back = wide() ? undefined : () => go("settings");
-  page(PARTS[part][0], { back }, ...PART[part]().flat(3).filter(Boolean));
+  const part = partNow(), before = mainBox.querySelector(".scroll"), stay = before?.dataset.part === (part || "list") ? before.scrollTop : 0;
+  if (!part) page("Settings", { tab: "settings" }, el("div", { class: "list setnav" }, settingsNav()));
+  else page(PARTS[part][0], { back: wide() ? undefined : () => go("settings") }, ...PART[part]().flat(3).filter(Boolean));
+  const s = mainBox.querySelector(".scroll"); s.dataset.part = part || "list"; s.scrollTop = stay;
 }
+const group = (...kids) => el("div", { class: "group" }, kids.flat().filter(Boolean));
 const flip = (key, title, note) => el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)),
   el("input", { type: "checkbox", class: "switch", checked: data.me[key], onchange: async (e) => {
     try { await api("settings", { [key]: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
@@ -1073,63 +1087,113 @@ function pictureTiles(after) {
     store.get("own") ? tile("own", "My picture", store.get("own")) : el("button", { class: "tile-pic", onclick: () => ownPicture(after) }, el("span", { class: "view add" }, icon("plus")), el("span", { class: "name" }, "My picture"))];
 }
 
+let lookTab = "picture";
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const dayWords = (bits) => bits === 31 ? "Monday to Friday" : bits === 96 ? "at the weekend" : DAYS.filter((_, i) => bits >> i & 1).map((d) => d.slice(0, 3)).join(", ");
+// The same rule as on the server: a night belongs to the day it starts on.
+function quietNow() {
+  const { quiet_on, quiet_from: f, quiet_to: t, quiet_days = 127 } = data.me, d = new Date(), m = d.getHours() * 60 + d.getMinutes(), day = (d.getDay() + 6) % 7, on = (x) => !!(quiet_days >> x & 1);
+  return quiet_on && f !== t && (f < t ? m >= f && m < t && on(day) : m >= f && on(day) || m < t && on((day + 6) % 7));
+}
+const link2 = (title, value, part) => el("button", { class: "line soundrow", onclick: () => go("settings", { part }) }, el("span", { class: "grow title" }, title), el("b", {}, value));
+function vipList() {
+  const now = data.me.quiet_allow || [], all = friends(), chosen = all.filter((c) => now.includes(c.friend)), left = all.filter((c) => !now.includes(c.friend));
+  const save = (list) => async () => { await api("settings", { quiet_allow: list }); render(); };
+  return [el("div", { class: "vips" }, chosen.map((c) => el("button", { "aria-label": `Remove ${c.name}`, onclick: doing(save(now.filter((x) => x !== c.friend))) }, face(personOf(c), 52), el("span", {}, c.name))),
+    left.length > 0 && el("button", { "aria-label": "Add someone", onclick: () => openSheet("Always get through", left.map((c) => el("button", { class: "row", onclick: doing(async () => { sheet.close(); await save([...now, c.friend])(); }) }, row(face(personOf(c), 44), c.name, "")))) }, el("span", { class: "add" }, icon("plus")), el("span", {}, "Add"))),
+    el("p", { class: "note" }, !all.length ? "Add a friend first." : chosen.length ? "Their messages, buzzes and calls ring in quiet hours too. Tap someone to remove them." : "Nobody yet. Their messages, buzzes and calls would ring in quiet hours too.")];
+}
+
 const PART = {
   look() {
-    const now = pictureOf(), change = (k, v) => { store.set(k, v); look(); render(); };
+    // The small chat on top uses the app's real parts, so it changes together with everything else.
+    const tabs = { picture: "Picture", colour: "Colour", buttons: "Buttons", text: "Text" }, body = el("div", { class: "lookpart" }), bar = el("div", { class: "looktabs", role: "tablist" }), inner = el("div", {}), stage = el("div", { class: "mini-chat", "aria-hidden": "true" }, inner);
+    const set = (k, v) => { store.set(k, v); look(); paint(); }, slider = (label, note, value, ends, run) => line(label, note, el("div", { class: "slide" }, el("span", { class: "note" }, ends[0]), el("input", { type: "range", min: "0", max: "100", step: "5", value: String(value), "aria-label": label, oninput: (e) => { run(e.target.value); look(); } }), el("span", { class: "note" }, ends[1])));
+    const say = (text, mine) => el("li", { class: `msg text ${mine ? "mine" : ""}` }, el("p", {}, text), el("time", {}, mine ? "9:42" : "9:41"));
+    const TAB = {
+      picture: () => [el("div", { class: "pictures" }, pictureTiles(paint)), store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: () => ownPicture(paint) }, "Change"))],
+      colour: () => [line("Light or dark", "", choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") === "black" ? "dark" : store.get("mode") || "auto", (m) => set("mode", m))),
+        line("Colour", "Buttons and your messages", el("div", { class: "dots" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { title: name, "aria-label": name, "aria-pressed": String((ACCENTS[store.get("accent")] ? store.get("accent") : "Amber") === name), style: `--c:${c}`, onclick: () => set("accent", name) })))),
+        pictureOf() !== "plain" && slider("Glass", "Clear shows more of the picture", glassOf(), ["Clear", "Solid"], (v) => store.set("glass", v))],
+      buttons: () => [el("div", { class: "bstyles" }, Object.entries(BUTTONS).map(([k, [name, round]]) => el("button", { class: "bstyle", "aria-pressed": String(buttonsOf() === k), "aria-label": name, onclick: () => { store.set("round", null); set("buttons", k); } },
+          el("span", { class: "main", "data-buttons": k, style: Object.entries(cornersOf(round)).map(([a, b]) => `${a}:${b}`).join(";") }, "Send"), name))),
+        slider("Roundness", "", roundOf(), ["Square", "Round"], (v) => store.set("round", v)), slider("Size", "", share100("bsize", 50), ["Small", "Large"], (v) => store.set("bsize", v)),
+        el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Press effect"), el("span", { class: "note" }, "Buttons sink a little when you tap them")), el("input", { type: "checkbox", class: "switch", checked: store.get("press") !== "no", onchange: (e) => { store.set("press", e.target.checked ? null : "no"); look(); } }))],
+      text: () => [el("div", { class: "fontpick" }, Object.entries(FONTS).map(([f, css]) => el("button", { style: `font-family:${css}`, "aria-pressed": String((FONTS[store.get("font")] ? store.get("font") : "Figtree") === f), onclick: () => set("font", f) }, f, el("span", { class: "note" }, "See you at 8?")))),
+        line("Text size", "", choices({ small: "Small", normal: "Normal", large: "Large" }, store.get("size") || "normal", (s) => set("size", s)))],
+    };
+    function paint() {
+      const p = pictureOf(), url = pictureUrl(p, isDark());
+      stage.style.backgroundImage = url ? `url("${url}")` : "none";
+      inner.replaceChildren(el("ol", { class: "msgs" }, say("Are you home?"), lookTab !== "buttons" && say("On my way", true)),
+        lookTab === "buttons" ? el("div", { class: "two" }, el("span", { class: "main small" }, "Send invite"), el("span", { class: "small soft" }, "QR code")) : "",
+        el("div", { class: "write" }, el("span", { class: "round fill" }, icon("buzz")), el("div", { class: "field" }, el("span", {}, "Message")), el("span", { class: "talk ready" }, icon("send"), el("span", {}, "Send"))));
+      bar.replaceChildren(...Object.entries(tabs).map(([k, name]) => el("button", { role: "tab", "aria-selected": String(k === lookTab), onclick: () => { lookTab = k; paint(); const s = stage.closest(".scroll"); if (s) s.scrollTop = 0; } }, name)));
+      body.replaceChildren(...TAB[lookTab]().filter(Boolean));
+      if (wide() && stage.isConnected) paintSide();
+    }
+    paint();
+    return [el("div", { class: "studio" }, stage, bar), body];
+  },
+  notify() {
+    const off = canPush && !data.me.subscribed, silent = data.convs.filter((c) => c.muted);
     return [
-      el("div", { class: "pictures" }, pictureTiles(render)),
-      line("Light or dark", "", choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") === "black" ? "dark" : store.get("mode") || "auto", (m) => change("mode", m))),
-      line("Colour", "Buttons and your messages", el("div", { class: "dots" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { title: name, "aria-label": name, "aria-pressed": String((ACCENTS[store.get("accent")] ? store.get("accent") : "Amber") === name), style: `--c:${c}`, onclick: () => change("accent", name) })))),
-      now !== "plain" && line("Glass", "Clear shows more of the picture", el("div", { class: "slide" }, el("span", { class: "note" }, "Clear"), el("input", { type: "range", min: "0", max: "100", step: "5", value: String(glassOf()), "aria-label": "Glass", oninput: (e) => { store.set("glass", e.target.value); look(); } }), el("span", { class: "note" }, "Solid"))),
-      line("Buttons", "", choices(BUTTONS, store.get("buttons") || "apple", (b) => { store.set("buttons", b); look(); })),
-      line("Font", "", pickList("Font", Object.fromEntries(Object.keys(FONTS).map((f) => [f, f])), FONTS[store.get("font")] ? store.get("font") : "Figtree", (f) => { store.set("font", f); look(); })),
-      line("Text size", "", choices({ small: "Small", normal: "Normal", large: "Large" }, store.get("size") || "normal", (s) => { store.set("size", s); look(); })),
-      store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: () => ownPicture(render) }, "Change")),
+      el("section", { class: `hero ${off ? "off" : ""}` }, el("div", { class: "pushcard", "aria-hidden": "true" }, el("img", { src: "icons/192.png", alt: "" }), el("span", { class: "grow" }, el("span", { class: "title" }, friends()[0]?.name || "A friend"), el("span", { class: "note" }, data.me.push_buzz ? "Buzzed you" : data.me.push_msgs ? "Are you home?" : "Nothing comes through")), el("span", { class: "note" }, "now")),
+        off ? el("button", { class: "main", onclick: doing(turnOnPush) }, "Turn on notifications") : data.me.subscribed && el("button", { class: "small soft", style: "margin-top:12px", onclick: doing(async () => { await api("test"); toast("Test sent"); }) }, "Send a test")),
+      group(flip("push_buzz", "Buzzes", "Your phone vibrates"), flip("push_msgs", "Messages", "Chat, voice, photos and stickers")),
+      group(link2("Sounds", soundName("buzz", soundNow("buzz")), "sounds"), link2("Quiet hours", PARTS.quiet[2](), "quiet")),
+      el("h2", {}, "Muted chats"),
+      silent.length ? group(silent.map((c) => el("div", { class: "line" }, face(personOf(c), 38), el("span", { class: "grow title" }, c.name), el("button", { class: "small soft", onclick: doing(async () => { await api("mute", { group: c.id, muted: false }); render(); }) }, "Unmute")))) : el("p", { class: "note" }, "None. Hold or right click a chat to mute it."),
     ];
   },
-  notify: () => [
-    canPush && !data.me.subscribed && el("button", { class: "main", onclick: doing(turnOnPush) }, "Turn on notifications"),
-    flip("push_buzz", "Buzzes", "Your phone vibrates"), flip("push_msgs", "Messages", "Chat, voice, photos and stickers"),
-    data.me.subscribed && line("Try it", "Sends a buzz to your phone", el("button", { class: "small soft", onclick: doing(async () => { await api("test"); toast("Test sent"); }) }, "Test")),
-  ],
   quiet() {
-    const time = (key, label) => line(label, "", el("input", { type: "time", "aria-label": label, value: hhmm(data.me[key]), onchange: async (e) => {
-      const [h, m] = e.target.value.split(":").map(Number);
-      if (Number.isNaN(h)) return;
-      try { await api("settings", { [key]: h * 60 + m }); toast("Saved"); paintSide(); } catch (err) { toast(err.message); }
+    const me = data.me, from = me.quiet_from, to = me.quiet_to, long = (to - from + 1440) % 1440, h = Math.floor(long / 60), m = long % 60, every = me.quiet_days === undefined || me.quiet_days === 127;
+    const inside = (x) => from < to ? x >= from && x < to : x >= from || x < to;
+    const time = (key, label) => line(label, "", el("input", { type: "time", "aria-label": label, value: hhmm(me[key]), onchange: async (e) => {
+      const [a, b] = e.target.value.split(":").map(Number);
+      if (Number.isNaN(a)) return;
+      try { await api("settings", { [key]: a * 60 + b }); toast("Saved"); render(); } catch (err) { toast(err.message); }
     } }));
-    return [flip("quiet_on", "Quiet hours", "Nothing rings. Messages still arrive."), data.me.quiet_on && [time("quiet_from", "From"), time("quiet_to", "To"), flip("quiet_urgent", "Let urgent buzzes through", "")]];
+    const lasts = [h && `${h} ${h === 1 ? "hour" : "hours"}`, m && `${m} minutes`].filter(Boolean).join(" and ");
+    return [
+      el("section", { class: `hero ${me.quiet_on ? "" : "off"}` }, icon("moon"), el("span", { class: "big" }, `${oclock(from)} to ${oclock(to)}`), el("span", { class: "note" }, !me.quiet_on ? "Switched off" : !long ? "Pick two different times" : !every && !me.quiet_days ? "No days picked, so it never starts" : `Nothing rings for ${lasts}${every ? "" : `, ${dayWords(me.quiet_days)}`}`),
+        el("div", { class: "dayline", "aria-hidden": "true" }, Array.from({ length: 48 }, (_, i) => el("i", { class: long && inside(i * 30) ? "on" : "" }))), el("div", { class: "hours", "aria-hidden": "true" }, ["0", "6", "12", "18", "24"].map((x) => el("span", {}, x)))),
+      group(flip("quiet_on", "Quiet hours", "Messages still arrive, without a sound"), time("quiet_from", "From"), time("quiet_to", "To"), flip("quiet_urgent", "Let urgent buzzes through", "The ones that buzz 3 times")),
+      me.quiet_days !== undefined && [el("h2", {}, "Days it starts on"), el("div", { class: "days" }, DAYS.map((d, i) => el("button", { "aria-label": d, "aria-pressed": String(!!(me.quiet_days >> i & 1)), onclick: setMe({ quiet_days: me.quiet_days ^ 1 << i }) }, d[0]))),
+        el("h2", {}, "People who always get through"), vipList()],
+    ];
   },
   sounds: () => [
-    soundCheck(),
-    el("h2", {}, "Sounds"), soundRow("ring"), soundRow("buzz"), host && soundRow("msg"),
-    el("p", { class: "note" }, host ? "" : "These play while Roger is open. When it's closed, your phone uses its own sound."),
-    el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Play voice clips straight away"), el("span", { class: "note" }, "In the chat you have open")),
-      el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") })),
+    group(soundCheck()),
+    el("h2", {}, "Sounds"), group(soundRow("ring"), soundRow("buzz"), host && soundRow("msg")),
+    !host && el("p", { class: "note" }, "These play while Roger is open. When it's closed, your phone uses its own sound."),
+    group(el("label", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, "Play voice clips straight away"), el("span", { class: "note" }, "In the chat you have open")),
+      el("input", { type: "checkbox", class: "switch", checked: store.get("autoplay") !== "no", onchange: (e) => store.set("autoplay", e.target.checked ? "yes" : "no") }))),
   ],
   devices: () => [
-    installPrompt && line(isAndroid ? "Install Roger" : "Install Roger on this computer", "", el("button", { class: "small", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, "Install")),
-    !host && line("Use on a computer", "The same friends and chats in Roger for Windows", el("button", { class: "small", onclick: () => go("computer") }, "Get a code")),
-    host && line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); lastOut = null; store.set("last", null); store.set("token", null); data = null; threads.clear(); outboxes.clear(); view = { name: "home" }; render(); }) }, "Sign out")),
+    !host && el("section", { class: "hero" }, icon("laptop"), el("span", { class: "big" }, "Use on a computer"), el("span", { class: "note" }, "The same friends and chats in Roger for Windows"), el("button", { class: "main", onclick: () => go("computer") }, "Get a code")),
+    installPrompt && group(line(isAndroid ? "Install Roger" : "Install Roger on this computer", "", el("button", { class: "small", onclick: doing(async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; render(); }) }, "Install"))),
+    host && group(line("This computer", "Signed in with your account", el("button", { class: "small soft stop", onclick: sure("Tap again", async () => { sayAway(); Files.clear(); lastOut = null; store.set("last", null); store.set("token", null); data = null; threads.clear(); outboxes.clear(); view = { name: "home" }; render(); }) }, "Sign out"))),
     host && el("p", { class: "note" }, data.me.recovery ? "You need your recovery code or your phone to sign in again." : "If you only use Roger here, signing out loses your account. Make a recovery code first, in Privacy and account."),
   ],
   privacy: () => [
-    flip("show_online", "Show when I'm here", "Friends see online, in a call, or when you were last here"),
-    flip("show_read", "Show what I've read", "If this is off, you don't see it for others either"),
+    el("section", { class: "hero" }, el("span", { class: "seen" }, face(data.me, 64), el("i", { class: `mark ${data.me.show_online ? "on" : "off"}`, style: "--m:17px" })), el("span", { class: "title" }, data.me.name), el("span", { class: `note ${data.me.show_online ? "good" : ""}` }, data.me.show_online ? "Online" : "No status shown"), el("span", { class: "note" }, "What friends see")),
+    group(flip("show_online", "Show when I'm here", "Friends see online, in a call, or when you were last here"),
+      flip("show_read", "Show what I've read", "If this is off, you don't see it for others either")),
     el("h2", {}, "Blocked people"),
-    data.blocked.length ? data.blocked.map((p) => el("div", { class: "line" }, face(p, 40), el("span", { class: "grow title" }, p.name), el("button", { class: "small soft", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock"))) : el("p", { class: "note" }, "Nobody. To block someone, open your chat with them and choose More, then Details."),
-    el("h2", {}, "Account"), line("Recovery code", data.me.recovery ? "You have one" : "Brings your account back if you lose your phone", el("button", { class: "small", onclick: () => go("recovery") }, data.me.recovery ? "New code" : "Make one")),
-    line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account")),
+    data.blocked.length ? group(data.blocked.map((p) => el("div", { class: "line" }, face(p, 40), el("span", { class: "grow title" }, p.name), el("button", { class: "small soft", onclick: doing(async () => { await api("block", { person: p.id, blocked: false }); render(); }) }, "Unblock")))) : el("p", { class: "note" }, "Nobody. To block someone, open your chat with them and choose More, then Details."),
+    el("h2", {}, "Account"), group(line("Recovery code", data.me.recovery ? "You have one" : "Brings your account back if you lose your phone", el("button", { class: "small", onclick: () => go("recovery") }, data.me.recovery ? "New code" : "Make one")),
+    line("Delete account", "Removes you from Roger for good", el("button", { class: "small soft stop", onclick: () => go("delete") }, "Delete account"))),
   ],
   updates() {
     const p = update?.program, note = el("span", { class: "note" }, p ? `Roger ${p.version} is ready.` : update ? "A newer version is ready." : "");
-    return [el("div", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, host ? `Roger for Windows ${window.ROGER_WINDOWS || "1.0.0"}` : "Roger"), note),
+    return [group(el("div", { class: "line" }, el("span", { class: "grow" }, el("span", { class: "title" }, host ? `Roger for Windows ${window.ROGER_WINDOWS || "1.0.0"}` : "Roger"), note),
       update ? el("button", { class: "small", onclick: doing(installUpdate) }, p && !(p.setup && window.ROGER_WINDOWS) ? "Open the download page" : "Update now")
         : el("button", { class: "small soft", onclick: doing(async () => {
           let found;
           try { found = await checkUpdate(); } catch { throw new Error("Can't check right now. Check your internet connection."); }
           if (!found) note.textContent = "You have the newest version.";
-        }) }, "Check for updates"))];
+        }) }, "Check for updates")))];
   },
 };
 
@@ -1233,6 +1297,7 @@ async function refresh(evenHidden = false, given = null) {
   if (!store.get("token") || (document.hidden && evenHidden !== true)) return;
   if (refreshing) { again = true; return; }
   refreshing = true;
+  const empty = !data;
   try {
     const key = () => JSON.stringify([data?.convs, data?.requests, data?.sent, data?.me, data?.presence, data?.typing, data?.calls]), before = key(), open = view.name === "chat" && !document.hidden ? view.id : undefined;
     const known = open && new Set(threads.get(open)?.keys());
@@ -1247,7 +1312,8 @@ async function refresh(evenHidden = false, given = null) {
       chatUi?.update();
       arrived(fresh);
     }
-    if (key() !== before) { if (redrawable()) render(); else if (data && !store.get("step")) paintSide(); }
+    if (empty) render(); // the first answer always replaces "Connecting", also during the first steps
+    else if (key() !== before) { if (redrawable()) render(); else if (data && !store.get("step")) paintSide(); }
   } catch (e) {
     if (!data && store.get("token")) setup(logo(), el("h1", {}, "Can't connect"), el("p", {}, e.message), el("button", { class: "main", onclick: doing(start) }, "Try again"));
   } finally {

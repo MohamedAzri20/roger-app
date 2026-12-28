@@ -11,7 +11,16 @@ const host = window.chrome?.webview || null;
 const ACCENTS = { Amber: ["#FFB65C", "#2A1903"], Sun: ["#FFC72C", "#15171C"], Blue: ["#1F6FEB", "#FFFFFF"], Sky: ["#7DB8FF", "#15171C"], Mint: ["#5CD0AA", "#15171C"],
   Coral: ["#FF8F77", "#15171C"], Rose: ["#FF96BF", "#15171C"], Lilac: ["#BBA4FF", "#15171C"], Lime: ["#B2DA52", "#15171C"], Forest: ["#1F7A46", "#FFFFFF"] };
 const FONTS = { Figtree: "Figtree, var(--system)", System: "var(--system)", Inter: "Inter, var(--system)", Nunito: "Nunito, var(--system)", Lexend: "Lexend, var(--system)", Outfit: "Outfit, var(--system)" };
-const BUTTONS = { apple: "Apple-like", rounded: "Rounded", square: "Square" };
+// Each button style comes with its own roundness, which can be changed.
+const BUTTONS = { glass: ["Glass", 100], solid: ["Solid", 100], raised: ["Raised", 55], outline: ["Outline", 100], glow: ["Glow", 100], sharp: ["Sharp", 0] };
+{ // the names used before
+  const was = { apple: ["glass"], rounded: ["solid", 42], square: ["sharp"] }[store.get("buttons")];
+  if (was) { store.set("buttons", was[0]); if (was[1]) store.set("round", String(was[1])); }
+}
+const buttonsOf = () => BUTTONS[store.get("buttons")] ? store.get("buttons") : "glass";
+const share100 = (k, or) => { const n = parseInt(store.get(k) ?? "", 10); return n >= 0 && n <= 100 ? n : or; };
+const roundOf = () => share100("round", BUTTONS[buttonsOf()][1]);
+const cornersOf = (p) => ({ "--r": p > 94 ? "999px" : `${Math.round(3 + p * .21)}px`, "--rb": `${Math.round(5 + p * .13)}px`, "--field": `${Math.round(4 + p * .19)}px`, "--card": `${Math.round(7 + p * .15)}px` });
 // Each picture is drawn from seven colours: three for the sky, far hills, near hills, water, sun.
 const PICTURES = {
   lake: { name: "Lake at dusk", dark: ["#0F1B38", "#2A3E6B", "#E08A5B", "#1B2B52", "#14213F", "#0C1530", "#FFD9A0"], light: ["#BFD4F2", "#DCE6F5", "#FBD9BF", "#A9BEDF", "#8FA9D1", "#C6D6EE", "#FFF3D9"] },
@@ -45,7 +54,9 @@ function look() {
   const url = pictureUrl(p, dark), wall = document.getElementById("wall");
   wall.style.backgroundImage = url ? `url("${url}")` : "none";
   wall.className = own ? "own" : "";
-  root.dataset.buttons = BUTTONS[store.get("buttons")] ? store.get("buttons") : "apple";
+  root.dataset.buttons = buttonsOf(); root.dataset.sharp = roundOf() < 20 ? "yes" : "no"; root.dataset.press = store.get("press") === "no" ? "no" : "yes";
+  for (const [k, v] of Object.entries(cornersOf(roundOf()))) set(k, v);
+  const big = share100("bsize", 50) - 50; set("--k", String(1 + big / 50 * (big < 0 ? .1 : .18)));
   const top = p === "plain" ? (dark ? "#000000" : "#E9EBF0") : own ? (dark ? "#10131C" : "#EEF0F4") : PICTURES[p][dark ? "dark" : "light"][0];
   set("--back", top); root.style.background = top;
   document.querySelector("meta[name=theme-color]").content = top;
