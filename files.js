@@ -38,7 +38,8 @@ const Files = (() => {
       if (!r?.ok) throw new Error("That file isn't stored any more. Ask for it again.");
       const parts = [], reader = r.body.getReader();
       for (let n = 0; ;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; progress(Math.min(1, n / m.meta.size)); }
-      const blob = new Blob(parts, { type: r.headers.get("content-type") || "" });
+      let blob = new Blob(parts, { type: r.headers.get("content-type") || "" });
+      if (m.file) blob = await Lock.openFile(m.file, blob);
       await keep(m.id, blob);
       return blob;
     })().finally(() => busy.delete(m.id)));
@@ -68,6 +69,6 @@ function videoBox(m) {
     try { await Files.get(m, (x) => { words.textContent = `${Math.round(100 * x)}%`; }); await play(true); }
     catch (e) { words.textContent = Media.sizeWords(m.meta.size); throw e; }
   }) }, icon("play"), words);
-  box.append(el("video", { src: `${link(m.media)}#t=0.1`, preload: "metadata", playsInline: true, muted: true, tabIndex: -1 }), b);
+  box.append(m.file?.v ? el("img", { class: "still", src: m.file.v, alt: "" }) : m.file ? el("div", { class: "covered" }, icon("video")) : el("video", { src: `${link(m.media)}#t=0.1`, preload: "metadata", playsInline: true, muted: true, tabIndex: -1 }), b);
   return box;
 }

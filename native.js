@@ -4,7 +4,7 @@ const phoneLike = () => !wide() && (isIPhone || isAndroid);
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---------- how deep a screen is ----------
-const DEPTH = { home: 0, friends: 1, settings: 1, add: 1, chat: 1, newgroup: 2, info: 2, walkie: 2, maker: 2, words: 2, profile: 2, editgroup: 3, computer: 3, recovery: 3, delete: 3 };
+const DEPTH = { home: 0, friends: 1, settings: 1, add: 1, chat: 1, newgroup: 2, info: 2, walkie: 2, maker: 2, words: 2, profile: 2, editgroup: 3, computer: 3, recovery: 3, unlock: 1, delete: 3 };
 const depthOf = (v) => (DEPTH[v.name] ?? 1) + (v.name === "settings" && v.part ? 1 : 0);
 const TAB = ["home", "friends", "settings"], isTab = (v) => TAB.includes(v.name) && !v.part;
 

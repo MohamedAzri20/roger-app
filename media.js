@@ -44,6 +44,29 @@ const Media = (() => {
     });
   }
 
+  // A tiny picture of a video's start, small enough to travel inside the encrypted message.
+  function still(file) {
+    return new Promise((done) => {
+      const v = document.createElement("video"), src = URL.createObjectURL(file), end = (x) => { clearTimeout(late); URL.revokeObjectURL(src); v.removeAttribute("src"); done(x); }, late = setTimeout(() => end(""), 4000);
+      v.muted = v.playsInline = true; v.preload = "auto";
+      v.onloadeddata = () => { v.currentTime = Math.min(0.3, (v.duration || 0) / 2 || 0); };
+      v.onerror = () => end("");
+      v.onseeked = () => {
+        try {
+          for (const [side, q] of [[280, .6], [220, .5], [160, .4]]) {
+            const z = Math.min(1, side / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(v.videoWidth * z)); c.height = Math.max(1, Math.round(v.videoHeight * z));
+            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+            const out = c.toDataURL("image/jpeg", q);
+            if (out.length < 9000) return end(out);
+          }
+        } catch { /* sent without one */ }
+        end("");
+      };
+      v.src = src;
+    });
+  }
+
   async function paste() {
     for (const item of await navigator.clipboard.read()) {
       const type = item.types.find((t) => t.startsWith("image/"));
@@ -266,5 +289,5 @@ const Media = (() => {
     // WebP keeps see-through parts at a fraction of the size. iPhones can't make it and give a PNG by themselves.
     return clear ? toBlob(c, "image/webp", 0.92) : toBlob(c, "image/jpeg", 0.9);
   }
-  return { pick, pickMany, small, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
+  return { still, pick, pickMany, small, pickSound, toWav, put, kindOf, sizeWords, BIG, paste, load, isGif, shrink, cropper, record, MAX };
 })();

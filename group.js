@@ -45,6 +45,7 @@ function infoScreen() {
   const addable = group && may(c, "who_adds") ? friends().filter((f) => !c.people.some((p) => p.id === f.friend)) : [];
   if (!group) return page("Friend", { back },
     c.gone ? el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name)) : profileCard(personOf(c), c.friend),
+    !c.gone && el("div", { class: "group" }, lockLine(c), Lock.hasKey(c.friend) && link3("Security code", Lock.checked(c.friend) ? "Checked" : "Compare", () => codeSheet({ id: c.friend, name: c.name }))),
     !c.gone && chatSounds(c),
     el("section", { class: "list" },
       !c.gone && el("button", { class: "wide", onclick: () => searchSheet(c) }, "Search this chat"),
@@ -57,6 +58,7 @@ function infoScreen() {
   page("Group", { back },
     el("div", { class: "person" }, bigFace(c, 112), el("h2", {}, c.name), c.about && el("p", { class: "about" }, c.about),
       may(c, "who_edits") && el("button", { class: "small soft", onclick: () => go("editgroup", { id: c.id }) }, "Edit group")),
+    el("div", { class: "group" }, lockLine(c)),
     c.joins?.length > 0 && el("section", {}, el("h2", {}, "Want to join"), c.joins.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "",
       el("button", { class: "plain", onclick: act("join_answer", { group: c.id, person: p.id, yes: false }) }, "No"), el("button", { class: "small", onclick: act("join_answer", { group: c.id, person: p.id, yes: true }) }, "Let in"))))),
     el("section", { class: "mycode" }, el("p", {}, "Group code"), el("p", { class: "code" }, prettyGroup(c.code)),
@@ -141,8 +143,16 @@ function searchSheet(c) {
     const q = input.value.trim(), turn = ++last;
     if (!q) return out.replaceChildren();
     try {
-      const { found } = await api("search", { group: c.id, q });
-      if (turn !== last) return;
+      // The server can't read the messages, so this device goes through them itself, newest first.
+      const found = [];
+      let before, look = true;
+      out.replaceChildren(el("p", { class: "note none" }, "Looking..."));
+      while (look && found.length < 50) {
+        const { past } = await api("history", { group: c.id, before });
+        if (turn !== last) return;
+        found.push(...past.filter((m) => ["text", "poll"].includes(m.kind) && m.message.toLowerCase().includes(q.toLowerCase())).reverse());
+        look = past.length === 400; before = past[0]?.id;
+      }
       out.replaceChildren(...(found.length ? found.map((m) => el("button", { class: "row", onclick: () => { sheet.close(); go("chat", { id: c.id }); chatUi.jump(m.id); } }, el("span", { class: "grow" }, el("span", { class: "title" }, m.mine ? "You" : m.name), el("span", { class: "note" }, m.message)), el("span", { class: "note" }, when(m.at)))) : [el("p", { class: "note none" }, "Nothing found.")]));
     } catch (e) { toast(e.message); }
   }, 250); });

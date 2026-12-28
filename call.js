@@ -19,7 +19,7 @@ const Calls = (() => {
   };
   const mine = () => ({ mic: s.micOn, cam: !!s.cam, screen: !!s.screen });
   const tellState = () => api("call_state", { peer: s.peer, state: mine() }).catch(() => {});
-  const send = (to, data) => api("call_signal", { peer: s.peer, to, data }).catch((e) => console.warn(e.message));
+  const send = (to, data) => (async (me) => api("call_signal", { peer: me.peer, to, data: await Lock.shutSignal(me.people.get(to)?.id, Lock.callInfo(me.call, me.peer, to), data) }))(s).catch((e) => console.warn(e.message));
 
   // What goes out as picture: the screen when sharing, otherwise the camera.
   function sendPicture() {
@@ -218,7 +218,10 @@ const Calls = (() => {
         for (const m of out.signals) {
           me.after = Math.max(me.after, m.id);
           const p = me.people.get(m.from);
-          if (p) await hear(p, m.data).catch((e) => console.warn(e.message));
+          if (!p) continue;
+          let words;
+          try { words = await Lock.openSignal(p.id, Lock.callInfo(me.call, p.peer, me.peer), m.data); } catch (e) { if (!p.refused) { p.refused = true; toast(e.name === "OperationError" ? "This call couldn't be secured. Try again." : e.message); } continue; }
+          await hear(p, words).catch((e) => console.warn(e.message));
         }
         if (me.met) { clearInterval(me.dial); me.note = ""; }
         me.declined = out.declined;
