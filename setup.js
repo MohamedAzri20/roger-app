@@ -109,9 +109,10 @@ function stepScreen(step) {
   if (step === "push") return card(device === "phone" ? "Let your phone buzz" : "Turn on notifications", "So a buzz or call reaches you when Roger is closed. Only friends and your groups can do that.",
     el("button", { class: "main", onclick: doing(async () => { await turnOnPush(); nextStep("push"); }) }, "Turn on notifications"), later());
   const i = invite(), input = el("input", { type: "text", id: "code", autocomplete: "off", autocapitalize: "characters", placeholder: "NAME-12345", maxLength: 16, "aria-label": "A friend's code" });
+  takesLinks(input);
   if (i) input.value = i[0] === "F" ? prettyFriend(i.slice(1)) : prettyGroup(i.slice(1));
   card("Bring your friends", "Send them your code, or type in theirs.", el("section", { class: "mycode" }, el("p", { class: "code" }, prettyFriend(data.me.code)),
-    el("div", { class: "two" }, el("button", { class: "main", onclick: doing(() => share(`Add me on Roger. My code is ${prettyFriend(data.me.code)}`, `${here()}?friend=${data.me.code}`)) }, "Send my link"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "QR code"))),
+    el("div", { class: "two" }, el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "QR code"))),
     el("form", { class: "inline", onsubmit: doing(async () => { if (!input.value.trim()) return; const out = await addByCode(input.value); input.value = ""; if (out.show) { nextStep("friend"); go("chat", { id: out.show }); } else toast(out.waiting ? `You asked to join ${out.waiting}.` : "Request sent."); }) }, input, el("button", { class: "small" }, "Add")),
     on("Start using Roger"));
 }

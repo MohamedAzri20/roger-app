@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 14;         // raise together with version.json when the screens change
+const SCREENS = 15;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -282,10 +282,11 @@ function nameScreen() {
   const input = el("input", { type: "text", id: "name", maxLength: 24, autocomplete: "given-name", required: true }), i = invite();
   const code = el("input", { type: "text", id: "invite", autocomplete: "off", autocapitalize: "characters", placeholder: "NAME-12345", maxLength: 16 });
   if (i) code.value = i[0] === "F" ? prettyFriend(i.slice(1)) : prettyGroup(i.slice(1));
+  const { paste } = takesLinks(code);
   setup(logo(), el("h1", {}, "Welcome to Roger"), el("p", {}, "Chat, call and buzz your friends."),
     el("form", { onsubmit: doing(async () => { await api("register", { name: input.value, invite: code.value }); invite(""); store.set("step", "sound"); render(); }) },
       el("label", { for: "name" }, "What should people call you?"), input,
-      el("label", { for: "invite" }, "Invite code"), code, el("p", { class: "note" }, "Roger is invite only. Ask a friend for their code, or open the link they send you."), el("button", { class: "main" }, "Continue")),
+      el("label", { for: "invite" }, "Invite code"), el("div", { class: "inline" }, code, paste), el("p", { class: "note" }, "Roger is invite only. Open the link your friend sent, or copy their message and tap Paste."), el("button", { class: "main" }, "Continue")),
     host && el("button", { class: "plain", onclick: linkScreen }, "I already use Roger on my phone"),
     el("button", { class: "plain", onclick: recoverScreen }, "I have a recovery code"));
 }
@@ -434,6 +435,33 @@ function friendsScreen() {
       el("button", { class: "plain", onclick: doing(async () => { await api("decline", { person: p.id }); render(); }) }, "Cancel"))))));
 }
 
+// One message with both the link and the code, so it works with or without Roger.
+const inviteFriend = () => share(`Add me on Roger! Tap the link to get the app. Already have it? Copy this whole message, then open Add a friend and tap Paste.\nMy code: ${prettyFriend(data.me.code)}`, `${here()}?friend=${data.me.code}`);
+// Finds the code in whatever was pasted: a link, a whole message, or just the code.
+function codeIn(words) {
+  const link = words.match(/[?&](friend|join)=([a-z0-9-]+)/i), said = words.match(/code(?: is)?:?\s+([a-z0-9]+-[a-z0-9]+)/i), clean = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+  if (link) return { code: clean(link[2]), group: link[1].toLowerCase() === "join" };
+  return { code: clean(said ? said[1] : words.length <= 24 ? words : "") };
+}
+// Lets a code box take a pasted link or message.
+function takesLinks(input) {
+  input.maxLength = 2000;
+  const tidy = () => {
+    if (input.value.length <= 16 && !/[/:?]/.test(input.value)) return;
+    const { code, group } = codeIn(input.value);
+    input.value = !code ? "" : group ? prettyGroup(code) : prettyFriend(code);
+    if (code) invite((group ? "G" : "F") + code); else toast("There's no Roger code in that.");
+  };
+  input.addEventListener("input", tidy);
+  return { input, paste: navigator.clipboard?.readText && el("button", { type: "button", class: "small soft", onclick: doing(async () => {
+    let words;
+    try { words = await navigator.clipboard.readText(); } catch { throw new Error("Hold your finger on the box and choose Paste."); }
+    if (!words.trim()) throw new Error("Nothing is copied yet.");
+    const { code, group } = codeIn(words);
+    if (!code) throw new Error("There's no Roger code in what you copied.");
+    input.value = group ? prettyGroup(code) : prettyFriend(code); invite((group ? "G" : "F") + code); input.focus();
+  }) }, "Paste") };
+}
 async function addByCode(value) {
   const raw = value.toUpperCase().replace(/[^A-Z0-9]/g, ""), i = invite();
   // Group codes are 8 characters; friend codes can be too. Try the friend first, then the group.
@@ -446,6 +474,7 @@ async function addByCode(value) {
 function addScreen() {
   const i = invite(), input = el("input", { type: "text", id: "code", autocomplete: "off", autocapitalize: "characters", placeholder: "NAME-12345", maxLength: 16, required: true });
   if (i) input.value = i[0] === "F" ? prettyFriend(i.slice(1)) : prettyGroup(i.slice(1));
+  const { paste } = takesLinks(input);
   const add = doing(async () => {
     const out = await addByCode(input.value);
     invite("");
@@ -456,8 +485,8 @@ function addScreen() {
   });
   page("Add a friend", { back: () => { invite(""); go("friends"); } },
     el("section", { class: "mycode" }, el("p", {}, "Your code"), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "It works from anywhere, on any phone."),
-      el("button", { class: "main", onclick: doing(() => share(`Add me on Roger. My code is ${prettyFriend(data.me.code)}`, `${here()}?friend=${data.me.code}`)) }, "Send my link"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "Show my QR code")),
-    el("form", { onsubmit: add }, el("label", { for: "code" }, "Got a code from a friend or group?"), input, el("button", { class: "main" }, "Add")),
+      el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link and code"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "Show my QR code")),
+    el("form", { onsubmit: add }, el("label", { for: "code" }, "Got a code, link or message from a friend?"), el("div", { class: "inline" }, input, paste), el("button", { class: "main" }, "Add")),
     el("p", { class: "note" }, "Friends have to accept first. Only friends and people in your groups can buzz you."),
     el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group instead"));
 }

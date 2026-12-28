@@ -468,3 +468,4 @@ dialog[open]:not(.photo-view) { animation: rise .24s cubic-bezier(.2,.8,.2,1); }
 .fontpick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; } .fontpick button { min-height: 62px; border-radius: min(var(--card), 16px); background: var(--soft); text-align: left; padding: 8px 15px; display: grid; align-content: center; font-size: 17px; font-weight: 600; } .fontpick [aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--accent); } [data-mode=light] .fontpick [aria-pressed=true] { box-shadow: 0 0 0 2.5px var(--ink); }
 @media (prefers-reduced-motion: reduce) { [data-press=yes] button:active { transform: none !important; } }
 .column .setnav { gap: 10px; } .column .setnav > * { flex: none; } .hero { flex: none; align-content: start; } .pushcard { flex: none; } .pushcard .grow { flex: 1 1 0; }
+div.inline { display: grid; gap: 9px; } div.inline:not(:has(> button)) { grid-template-columns: 1fr; } .inline > input { min-width: 0; }
