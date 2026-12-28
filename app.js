@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 17;         // raise together with version.json when the screens change
+const SCREENS = 18;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -1444,8 +1444,15 @@ const lookForUpdate = () => checkUpdate().catch(() => {});
 lookForUpdate(); setInterval(lookForUpdate, 6 * 3600e3);
 setInterval(refresh, 30000); // in case a waiting question was lost
 // Keeps the message box above the on-screen keyboard.
-const fit = () => { document.documentElement.style.setProperty("--screen", `${window.visualViewport.height}px`); scrollTo(0, 0); };
+const fit = () => {
+  const root = document.documentElement, high = visualViewport.height * visualViewport.scale; // the same height, however far the page is zoomed
+  root.style.setProperty("--screen", `${high}px`);
+  root.dataset.keys = !wide() && (isIPhone || isAndroid) && root.clientHeight - high > 120 ? "yes" : "no";
+  scrollTo(0, 0);
+};
 if (window.visualViewport) { visualViewport.addEventListener("resize", fit); fit(); }
+// iPhones may ignore the page's own "no zoom", so two fingers are stopped here as well.
+for (const name of ["gesturestart", "gesturechange"]) document.addEventListener(name, (e) => e.preventDefault(), { passive: false });
 
 // ---------- hearing about news ----------
 // Keeps one question open to the server, which answers as soon as something changes.
