@@ -1,0 +1,13 @@
+Roger
+Copyright (c) 2026 Mohamed Azri. All rights reserved.
+
+You may use Roger through its website and its official installer.
+Without written permission from the copyright holder, you may not copy, change,
+publish, sell or share its code, design, name or icon, or run your own version of it.
+
+Parts made by others keep their own licences: see fonts/LICENSE.txt,
+stickers/LICENSE.txt and the notes at the top of the files that contain them.
+
+qr.js: QR code generator, Copyright (c) 2009 Kazuhiko Arase, MIT licence.
+emoji.json: names from unicode-emoji-json, MIT licence.
+stickers: Microsoft Fluent Emoji, MIT licence.
