@@ -8,7 +8,8 @@ const may = (c, rule) => c.kind === "direct" ? !c.gone : c.admin || c.rules?.[ru
 function infoWords(m) {
   const who = m.mine ? "You" : m.name, them = m.meta.who === data.me.id ? "you" : m.who || "someone";
   return { joined: `${who} joined`, added: `${who} added ${them}`, left: `${who} left`, removed: `${who} removed ${them}`, renamed: `${who} named the group "${m.meta.name}"`, picture: `${who} changed the group picture`,
-    admin: `${who} made ${them} an admin`, unadmin: `${who} removed ${them} as admin`, deleted: `${who} deleted a message${m.who ? ` from ${them}` : ""}`, pinned: `${who} pinned a message` }[m.meta.what] || "The group changed";
+    admin: `${who} made ${them} an admin`, unadmin: `${who} removed ${them} as admin`, deleted: `${who} deleted a message${m.who ? ` from ${them}` : ""}`, pinned: `${who} pinned a message`,
+    fade: m.meta.seconds ? `${who} set new messages to disappear ${fadeWords(m.meta.seconds)}` : `${who} turned off disappearing messages` }[m.meta.what] || "The group changed";
 }
 
 // ---------- what you can do with a chat or a person ----------
@@ -45,7 +46,7 @@ function infoScreen() {
   const addable = group && may(c, "who_adds") ? friends().filter((f) => !c.people.some((p) => p.id === f.friend)) : [];
   if (!group) return page("Friend", { back },
     c.gone ? el("div", { class: "person" }, seen(personOf(c), 112), el("h2", {}, c.name)) : profileCard(personOf(c), c.friend),
-    !c.gone && el("div", { class: "group" }, lockLine(c), Lock.hasKey(c.friend) && link3("Security code", Lock.checked(c.friend) ? "Checked" : "Compare", () => codeSheet({ id: c.friend, name: c.name }))),
+    !c.gone && el("div", { class: "group" }, lockLine(c), Lock.hasKey(c.friend) && link3("Security code", Lock.checked(c.friend) ? "Checked" : "Compare", () => codeSheet({ id: c.friend, name: c.name })), fadeLine(c), link3("Wallpaper", wallName(c), () => wallSheet(c))),
     !c.gone && chatSounds(c),
     el("section", { class: "list" },
       !c.gone && el("button", { class: "wide", onclick: () => searchSheet(c) }, "Search this chat"),
@@ -58,7 +59,7 @@ function infoScreen() {
   page("Group", { back },
     el("div", { class: "person" }, bigFace(c, 112), el("h2", {}, c.name), c.about && el("p", { class: "about" }, c.about),
       may(c, "who_edits") && el("button", { class: "small soft", onclick: () => go("editgroup", { id: c.id }) }, "Edit group")),
-    el("div", { class: "group" }, lockLine(c)),
+    el("div", { class: "group" }, lockLine(c), fadeLine(c), link3("Wallpaper", wallName(c), () => wallSheet(c))),
     c.joins?.length > 0 && el("section", {}, el("h2", {}, "Want to join"), c.joins.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "",
       el("button", { class: "plain", onclick: act("join_answer", { group: c.id, person: p.id, yes: false }) }, "No"), el("button", { class: "small", onclick: act("join_answer", { group: c.id, person: p.id, yes: true }) }, "Let in"))))),
     el("section", { class: "mycode" }, el("p", {}, "Group code"), el("p", { class: "code" }, prettyGroup(c.code)),
@@ -100,14 +101,14 @@ function editGroupScreen() {
 // ---------- QR code ----------
 const loaded = {};
 const loadScript = (src) => loaded[src] ||= new Promise((ok, no) => { const s = el("script", { src }); s.onload = ok; s.onerror = () => { delete loaded[src]; no(new Error("Check your internet connection.")); }; document.head.append(s); });
-async function qrSheet(title, address, group) {
+async function qrSheet(title, address, group, words = "Point a phone's camera at it.") {
   await loadScript("qr.js");
   const code = qrcode(0, "M"); code.addData(address); code.make();
   const n = code.getModuleCount(), c = el("canvas", { class: "qr", role: "img", "aria-label": `QR code: ${title}` }), g = c.getContext("2d");
   c.width = c.height = (n + 8) * 10;
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y, x)) g.fillRect((x + 4) * 10, (y + 4) * 10, 10, 10);
-  openSheet(title, c, el("p", { class: "note center" }, "Point a phone's camera at it."),
+  openSheet(title, c, el("p", { class: "note center" }, words),
     group && el("button", { class: "wide", onclick: sure("Tap again. The old code stops working", async () => { await api("new_code", { group: group.id }); render(); qrSheet(title, `${here()}?join=${conv(group.id).code}`, conv(group.id)); }) }, "Make a new code"));
 }
 

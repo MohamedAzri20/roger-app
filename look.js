@@ -39,9 +39,13 @@ const pictureOf = () => { const p = store.get("picture") || (store.get("mode") =
 const pictureUrl = (p, dark) => p === "own" ? store.get("own") : PICTURES[p].dark ? scene(PICTURES[p][dark ? "dark" : "light"]) : "";
 const glassOf = () => { const g = parseInt(store.get("glass") ?? "45", 10); return g >= 0 && g <= 100 ? g : 45; };
 
+// A chat can have its own picture: one of ours by name, or a photo.
+let wallFor = "";
+const wallOf = (id) => id && store.get(`wall.${id}`) || "";
+function showWall(id = "") { const was = wallOf(wallFor); wallFor = id; if (wallOf(id) !== was) look(); }
 function look() {
-  const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v), dark = isDark(), p = pictureOf(), own = p === "own";
-  root.dataset.mode = dark ? "dark" : "light";
+  const mine = wallOf(wallFor), root = document.documentElement, set = (k, v) => root.style.setProperty(k, v), dark = isDark(), p = !mine ? pictureOf() : PICTURES[mine] ? mine : "own", own = p === "own";
+  root.dataset.wall = mine && mine !== "plain" ? "yes" : "no"; root.dataset.mode = dark ? "dark" : "light";
   const [accent, on] = ACCENTS[store.get("accent")] || ACCENTS.Amber;
   set("--accent", accent); set("--on", on);
   set("--font", FONTS[store.get("font")] || FONTS.Figtree);
@@ -51,7 +55,7 @@ function look() {
   const least = own ? 72 : dark ? 46 : 58;
   set("--tint", base); set("--glass", p === "plain" ? "100%" : `${Math.round(least + (100 - least) * glassOf() / 100)}%`);
   root.dataset.solid = p === "plain" || glassOf() === 100 ? "yes" : "no";
-  const url = pictureUrl(p, dark), wall = document.getElementById("wall");
+  const url = own && mine ? mine : pictureUrl(p, dark), wall = document.getElementById("wall");
   wall.style.backgroundImage = url ? `url("${url}")` : "none";
   wall.className = own ? "own" : "";
   root.dataset.buttons = buttonsOf(); root.dataset.sharp = roundOf() < 20 ? "yes" : "no"; root.dataset.press = store.get("press") === "no" ? "no" : "yes";

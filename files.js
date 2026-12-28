@@ -24,6 +24,13 @@ const Files = (() => {
       await api("got", { ids: [id] });
     } catch { /* not kept, so the server keeps it for its 7 days */ }
   }
+  async function forget(id) {
+    const at = urls.get(id);
+    if (at) { URL.revokeObjectURL(at); urls.delete(id); }
+    if (!have.has(id)) return;
+    const size = have.get(id); have.delete(id);
+    try { await (await box()).delete(address(id, size)); } catch { /* nothing was kept */ }
+  }
   const has = (m) => have.has(m.id) || sent.has(m.media);
   // The file itself: from this device, or downloaded once.
   function get(m, progress = () => {}) {
@@ -40,7 +47,7 @@ const Files = (() => {
       for (let n = 0; ;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); n += value.length; progress(Math.min(1, n / m.meta.size)); }
       let blob = new Blob(parts, { type: r.headers.get("content-type") || "" });
       if (m.file) blob = await Lock.openFile(m.file, blob);
-      await keep(m.id, blob);
+      Fades.note(m); await keep(m.id, blob);
       return blob;
     })().finally(() => busy.delete(m.id)));
     return busy.get(m.id);
@@ -52,10 +59,10 @@ const Files = (() => {
   // What you send is already here.
   const sending = (path, file) => sent.set(path, file);
   function arrived(messages) {
-    for (const m of messages || []) if (m.mine && sent.has(m.media) && !have.has(m.id)) keep(m.id, sent.get(m.media)).then(() => { if (have.has(m.id)) sent.delete(m.media); });
+    for (const m of messages || []) if (m.mine && sent.has(m.media) && !have.has(m.id)) Fades.note(m), keep(m.id, sent.get(m.media)).then(() => { if (have.has(m.id)) sent.delete(m.media); });
   }
   function clear() { have.clear(); sent.clear(); urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); return caches.delete("roger-files").catch(() => {}); }
-  return { ready, has, get, url, sending, arrived, clear };
+  return { ready, forget, has, get, url, sending, arrived, clear };
 })();
 
 function videoBox(m) {

@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 18;         // raise together with version.json when the screens change
+const SCREENS = 19;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -149,7 +149,7 @@ function absorb(out, fields = {}) {
     lastOut = rest;
     lastTimer ||= setTimeout(keepLast, 1500);
   }
-  if (out.convs) { data = out; Calls.sync(out.calls || []); }
+  if (out.convs) { data = Fades.clean(out); Calls.sync(out.calls || []); }
   if (out.reads) readBy.set(out.open, out.reads);
   if (out.messages) {
     Files.arrived(out.messages);
@@ -157,7 +157,7 @@ function absorb(out, fields = {}) {
     const t = threads.get(out.open);
     // Gone from the newest page means someone deleted it.
     if (!fields.before) { const from = out.messages[0]?.id ?? 0, still = new Set(out.messages.map((m) => m.id)); for (const id of t.keys()) if (id >= from && !still.has(id)) t.delete(id); }
-    out.messages.forEach((m) => t.set(m.id, m));
+    out.messages.forEach((m) => { if (!Fades.past(m)) t.set(m.id, m); });
   }
   return out;
 }
@@ -354,9 +354,9 @@ let sideUi = null, search = "";
 const chatRow = (c) => {
   const typing = typingWords(c), s = c.kind === "direct" && statusOf(c.friend), call = (data.calls || []).find((x) => x.group === c.id);
   const note = typing || (call && c.kind === "group" ? "Call going on" : s?.s === "call" ? statusWords(s) : lastLine(c));
-  return hold(el("button", { class: `row ${c.unread ? "unread" : ""}`, "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
+  return hold(swipeChat(el("button", { class: `row ${c.unread ? "unread" : ""}`, "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
     seen(personOf(c), wide() ? 44 : 54), el("span", { class: "grow" }, el("span", { class: "title" }, c.name), el("span", { class: `note ${typing ? "good" : note !== lastLine(c) ? "busy" : ""}` }, note)),
-    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), c.pinned || c.unread ? el("span", { class: "marks" }, c.pinned && icon("pin"), badge(c.unread)) : "")), () => chatMenu(c));
+    el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), c.pinned || c.unread ? el("span", { class: "marks" }, c.pinned && icon("pin"), badge(c.unread)) : "")), c), () => chatMenu(c));
 };
 const hereStrip = () => { const list = around(); return list.length > 0 && el("div", { class: "strip" }, list.map((c) => hold(el("button", { onclick: () => go("chat", { id: c.id }), title: statusWords(statusOf(c.friend)) }, seen(personOf(c), wide() ? 50 : 62), el("span", {}, c.name)), () => chatMenu(c)))); };
 
@@ -497,9 +497,9 @@ function addScreen() {
   });
   page("Add a friend", { back: () => { invite(""); go("friends"); } },
     el("section", { class: "mycode" }, el("p", {}, "Your code"), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "It works from anywhere, on any phone."),
-      el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link and code"), el("button", { class: "wide", onclick: doing(() => qrSheet("Add me on Roger", `${here()}?friend=${data.me.code}`)) }, "Show my QR code")),
+      el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link and code"), el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(myQr) }, "Show my QR code"), el("button", { class: "wide", onclick: doing(scanSheet) }, "Scan a QR code"))),
     el("form", { onsubmit: add }, el("label", { for: "code" }, "Got a code, link or message from a friend?"), el("div", { class: "inline" }, input, paste), el("button", { class: "main" }, "Add")),
-    el("p", { class: "note" }, "Friends have to accept first. Only friends and people in your groups can buzz you."),
+    el("p", { class: "note" }, "With a code, friends have to accept first. When you scan each other's QR code, you're friends at once. Only friends and people in your groups can buzz you."),
     el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group instead"));
 }
 
@@ -612,7 +612,8 @@ function bubble(m, group) {
   if (li.classList.contains("msg")) {
     const b = el("button", { class: "opts", "aria-label": "Message options", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, messageMenu(m), emojiBar(m)); } }, icon("smile"));
     li.append(b);
-    if (canReact(m)) li.addEventListener("dblclick", (e) => { if (e.target.closest("button, a, video, .stick")) return; getSelection().removeAllRanges(); if (may(conv(view.id), "who_writes")) chatUi.reply(m); });
+    if (canReact(m)) heartTaps(li, m);
+    if (canReact(m) && !isIPhone && !isAndroid) li.addEventListener("dblclick", (e) => { if (e.target.closest("button, a, video, .stick")) return; getSelection().removeAllRanges(); if (may(conv(view.id), "who_writes")) chatUi.reply(m); });
   }
   return li;
 }
@@ -756,6 +757,7 @@ function chatScreen() {
     const last = all.filter((m) => m.mine && !["info", "call"].includes(m.kind)).at(-1), who = last && last.id === all.filter((m) => m.kind !== "info").at(-1)?.id ? seenBy(last) : [];
     readLine.textContent = !who.length ? "" : c.kind === "direct" ? "Seen" : who.length === now.people.length - 1 ? "Seen by everyone" : `Seen by ${who.length}`;
     paintPins(now);
+    input.placeholder = now.fade ? `Gone ${fadeWords(now.fade).replace("after", "in")}` : "Message";
     chatBox?.classList.toggle("silent", !now.gone && !may(now, "who_writes"));
     if (stick) bottom();
   }
@@ -897,6 +899,7 @@ function chatScreen() {
     const message = input.value.trim();
     if ([...message].length > 120) throw new Error("Buzz messages can be up to 120 characters. Send it as a normal message instead.");
     navigator.vibrate?.(40);
+    if (kind === "buzz") sentBuzz(buzz);
     await send({ kind, urgent, message }, ({ reached }) => toast(reached ? `${kind === "buzz" ? "Buzzed" : "Notified"} ${reached} ${reached === 1 ? "phone" : "phones"}`
       : "Sent, but no phone rang. They may have quiet hours or notifications off."));
     input.value = ""; buttons();
@@ -1369,6 +1372,7 @@ function render() {
   if (invite() && view.name === "home") view = { name: "add" };
   if (view.id && !conv(view.id)) view = { name: "home" };
   if (view.name !== "chat") chatUi = null;
+  showWall(["chat", "walkie", "info"].includes(view.name) ? view.id : "");
   paintSide();
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen, editgroup: editGroupScreen,
     maker: makerScreen, words: wordsScreen, recovery: recoveryScreen, unlock: unlockScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
@@ -1411,8 +1415,9 @@ async function refresh(evenHidden = false, given = null) {
 }
 // New messages in the open chat: stickers make their sound, voice clips play.
 function arrived(list) {
-  const m = list.at(-1);
+  const m = list.at(-1), felt = list.filter((x) => x.kind === "buzz");
   if (!m) return;
+  if (felt.length) showBuzz(felt.some((x) => x.urgent));
   if (m.kind === "sticker" || m.kind === "sound") playSound(m.meta.sound);
   else if (m.kind === "voice" && !m.locked && store.get("autoplay") !== "no" && link(m.media)) Lock.url(m).then((u) => Sounds.playUrl(u)).catch(() => {});
 }
@@ -1423,7 +1428,7 @@ async function start() {
     const last = store.get("token") && !data && JSON.parse(store.get("last") || "null");
     if (last && Date.now() - last.at < 18 * 3600e3) {
       for (const [k, u] of Object.entries(last.links)) urls.set(k, u);
-      data = { ...last.out, presence: {}, typing: [], calls: [] }; old = true;
+      data = { ...Fades.clean(last.out), presence: {}, typing: [], calls: [] }; old = true;
     }
   } catch { store.set("last", null); }
   render();
