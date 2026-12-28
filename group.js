@@ -55,7 +55,7 @@ function infoScreen() {
   const role = (p) => p.owner ? "Owner" : p.admin ? "Admin" : "";
   const people = [...c.people].sort((a, b) => (b.owner - a.owner) || (b.admin - a.admin));
   page("Group", { back },
-    el("div", { class: "person" }, face(c, 112), el("h2", {}, c.name), c.about && el("p", { class: "about" }, c.about),
+    el("div", { class: "person" }, bigFace(c, 112), el("h2", {}, c.name), c.about && el("p", { class: "about" }, c.about),
       may(c, "who_edits") && el("button", { class: "small soft", onclick: () => go("editgroup", { id: c.id }) }, "Edit group")),
     c.joins?.length > 0 && el("section", {}, el("h2", {}, "Want to join"), c.joins.map((p) => el("div", { class: "row" }, row(face(p, 46), p.name, "",
       el("button", { class: "plain", onclick: act("join_answer", { group: c.id, person: p.id, yes: false }) }, "No"), el("button", { class: "small", onclick: act("join_answer", { group: c.id, person: p.id, yes: true }) }, "Let in"))))),
@@ -90,7 +90,7 @@ function editGroupScreen() {
     c.avatar && el("button", { class: "plain", onclick: doing(async () => { await api("group_edit", { group: c.id, avatar: null }); render(); }) }, "Remove picture"),
     el("form", { onsubmit: doing(async () => {
       const change = { name: name.value, about: about.value };
-      if (picked) change.avatar = await upload(await pic.result());
+      if (picked) change.avatar = await upload(await pic.result(true));
       await api("group_edit", { group: c.id, ...change }); toast("Saved"); back();
     }) }, el("label", { for: "ename" }, "Name"), name, el("label", { for: "eabout" }, "Description"), about, el("button", { class: "main" }, "Save")));
 }

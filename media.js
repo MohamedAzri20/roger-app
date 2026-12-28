@@ -63,6 +63,18 @@ const Media = (() => {
   const isGif = async (blob) => new TextDecoder().decode(await blob.slice(0, 4).arrayBuffer()) === "GIF8";
   const toBlob = (canvas, type, quality) => new Promise((done) => canvas.toBlob(done, type, quality));
 
+  // Shrinking a big photo in one jump makes it soft and jagged, so it goes down by halves first.
+  function halved(img, k) {
+    let from = img, w = img.naturalWidth, h = img.naturalHeight;
+    while (k < 0.5) {
+      const c = document.createElement("canvas");
+      w = c.width = Math.max(1, Math.round(w / 2)); h = c.height = Math.max(1, Math.round(h / 2)); k *= 2;
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(from, 0, 0, w, h);
+      from = c;
+    }
+    return from;
+  }
+
   // Photos go out at up to 1600 pixels, which also drops their hidden location data.
   async function shrink(blob) {
     if (await isGif(blob)) {
@@ -74,7 +86,7 @@ const Media = (() => {
     c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
     const g = c.getContext("2d");
     g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(img, 0, 0, c.width, c.height);
+    g.imageSmoothingQuality = "high"; g.drawImage(halved(img, k), 0, 0, c.width, c.height);
     URL.revokeObjectURL(img.src);
     return toBlob(c, "image/jpeg", 0.82);
   }
@@ -140,8 +152,23 @@ const Media = (() => {
       canvas,
       setShape(s) { shape = s; line = []; draw(); },
       zoom(v) { zoomTo(fit * v); }, // 1 fills the square
-      // 512 pixels; see-through corners stay see-through.
-      async result() {
+      // A profile picture: as sharp as the photo allows, up to 1024 pixels. The app itself shows it round.
+      async face() {
+        const side = Math.max(256, Math.min(1024, Math.round(S / scale))), k = side / S, c = document.createElement("canvas"), t = c.getContext("2d");
+        c.width = c.height = side;
+        const w = img.naturalWidth * scale * k, h = img.naturalHeight * scale * k;
+        t.imageSmoothingQuality = "high"; t.drawImage(halved(img, scale * k), x * k - w / 2, y * k - h / 2, w, h);
+        const px = t.getImageData(0, 0, side, side).data;
+        for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { // see-through, or zoomed out: keep that, in a smaller picture because it can't be a JPG
+          const s = Math.min(side, 640), d = document.createElement("canvas"), u = d.getContext("2d");
+          d.width = d.height = s; u.imageSmoothingQuality = "high"; u.drawImage(c, 0, 0, s, s);
+          return toBlob(d, "image/png");
+        }
+        return toBlob(c, "image/jpeg", 0.92);
+      },
+      // Stickers: 512 pixels; see-through corners stay see-through.
+      async result(face) {
+        if (face) return this.face();
         if (shape === "draw" && line.length < 8) throw new Error("Draw around the part you want to keep.");
         const c = document.createElement("canvas"), t = c.getContext("2d");
         c.width = c.height = 512;

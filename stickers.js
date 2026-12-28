@@ -299,7 +299,7 @@ function profileCard(p, id) {
   const about = el("p", { class: "about", hidden: true }), hint = el("p", { class: "note", hidden: true }, "Tap the picture to hear their sound"), pic = el("button", { class: "bare profile-pic", "aria-label": `${p.name}'s picture` }, seen({ ...p, id }, 112));
   let sound = "";
   const fill = (x) => { about.textContent = x.about; about.hidden = !x.about; sound = x.sound; hint.hidden = !sound; };
-  pic.addEventListener("click", () => { if (!sound) return; playSound(sound); pic.classList.remove("sounding"); void pic.offsetWidth; pic.classList.add("sounding"); });
+  pic.addEventListener("click", () => { openPicture(p); if (!sound) return; playSound(sound); pic.classList.remove("sounding"); void pic.offsetWidth; pic.classList.add("sounding"); });
   if (profiles.has(id)) fill(profiles.get(id));
   api("person", { person: id }).then((x) => { profiles.set(id, x); fill(x); }).catch(() => {});
   return el("div", { class: "person" }, pic, el("h2", {}, p.name), el("p", { class: "note" }, statusWords(statusOf(id))), about, hint);

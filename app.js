@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 12;         // raise together with version.json when the screens change
+const SCREENS = 13;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -43,7 +43,7 @@ function el(tag, props = {}, ...kids) {
 const ICONS = {
   image: "M5 4h14a1.500 1.500 0 0 1 1.500 1.500v13A1.500 1.500 0 0 1 19 20H5a1.500 1.500 0 0 1-1.500-1.500v-13A1.500 1.500 0 0 1 5 4zM4 17l5-5 4 4 3-3 4 4M9 8.500h.01", word: "M5 7V5h14v2M12 5v14M9 19h6",
   play: "M8 5l11 7-11 7z", ear: "M7 9a5 5 0 0 1 10 0c0 3.500-3.500 4.500-3.500 7.500a2.500 2.500 0 0 1-4.500 1.500M10 9.500a2 2 0 0 1 4 0",
-  back: "M15 5l-7 7 7 7", plus: "M12 5v14M5 12h14", more: "M5 12h.01M12 12h.01M19 12h.01", send: "M4 12l16-8-6 16-3-7z",
+  back: "M15 5l-7 7 7 7", reply: "M10 6l-6 6 6 6M4 12h9a7 7 0 0 1 7 7", plus: "M12 5v14M5 12h14", more: "M5 12h.01M12 12h.01M19 12h.01", send: "M4 12l16-8-6 16-3-7z",
   buzz: "M9 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4",
   bell: "M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20.500h4", mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3",
   photo: "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM8.500 10.500h.01M4 18l5.500-4.500 3 2.500 3.500-3.500 4.500 4",
@@ -233,7 +233,7 @@ function face(who, size = 52) {
 
 const conv = (id) => data?.convs.find((c) => c.id === id);
 const friends = () => data.convs.filter((c) => c.kind === "direct" && !c.gone);
-function go(name, extra = {}) { view = { name, ...extra }; if (sheet.open) sheet.close(); render(); scrollTo(0, 0); }
+function go(name, extra = {}) { const from = view; view = { name, ...extra }; if (sheet.open) sheet.close(); slide(from, render); scrollTo(0, 0); }
 
 // ---------- notifications ----------
 async function syncPush() {
@@ -344,8 +344,8 @@ let sideUi = null, search = "";
 const chatRow = (c) => {
   const typing = typingWords(c), s = c.kind === "direct" && statusOf(c.friend), call = (data.calls || []).find((x) => x.group === c.id);
   const note = typing || (call && c.kind === "group" ? "Call going on" : s?.s === "call" ? statusWords(s) : lastLine(c));
-  return hold(el("button", { class: "row", "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
-    seen(personOf(c), 44), el("span", { class: "grow" }, el("span", { class: "title" }, c.name), el("span", { class: `note ${typing ? "good" : note !== lastLine(c) ? "busy" : ""}` }, note)),
+  return hold(el("button", { class: `row ${c.unread ? "unread" : ""}`, "aria-current": wide() && view.id === c.id ? "true" : false, onclick: () => go("chat", { id: c.id }) },
+    seen(personOf(c), wide() ? 44 : 54), el("span", { class: "grow" }, el("span", { class: "title" }, c.name), el("span", { class: `note ${typing ? "good" : note !== lastLine(c) ? "busy" : ""}` }, note)),
     el("span", { class: "end" }, el("span", { class: "note" }, c.last ? when(c.last.at) : c.muted ? "Muted" : ""), c.pinned || c.unread ? el("span", { class: "marks" }, c.pinned && icon("pin"), badge(c.unread)) : "")), () => chatMenu(c));
 };
 const hereStrip = () => { const list = around(); return list.length > 0 && el("div", { class: "strip" }, list.map((c) => hold(el("button", { onclick: () => go("chat", { id: c.id }), title: statusWords(statusOf(c.friend)) }, seen(personOf(c), wide() ? 50 : 62), el("span", {}, c.name)), () => chatMenu(c)))); };
@@ -417,7 +417,7 @@ function homeScreen() {
   if (wide()) return show(el("div", { class: "welcome" }, ...notices().filter(Boolean), data.convs.length ? el("div", { class: "empty" }, el("img", { src: "icons/192.png", alt: "", class: "logo" }), el("p", { class: "note" }, "Pick a chat on the left.")) : empty));
   const running = (data.calls || []).find((c) => !c.ring && c.id !== Calls.call && !Calls.busy), chat = running && conv(running.group);
   page(around().length ? "Here now" : "Chats", { side: el("button", { class: "round", "aria-label": "Add a friend or group", onclick: () => go("add") }, icon("plus")), tab: "home", above: hereStrip() },
-    chat && joinCard(running, chat), ...notices(), data.convs.length ? el("div", { class: "list" }, data.convs.map(chatRow)) : empty);
+    chat && joinCard(running, chat), ...notices(), data.convs.length ? el("div", { class: "list chats" }, data.convs.map(chatRow)) : empty);
 }
 
 function friendsScreen() {
@@ -518,13 +518,19 @@ function showMenu(x, y, list, top) {
   const items = list.filter(Boolean).map(([label, run, cls = ""]) => el("button", { role: "menuitem", class: cls, onclick: doing(async () => { closeMenu(); await run(); }) }, label));
   if (!items.length && !top) return;
   menu.replaceChildren(...(top ? [top] : []), ...items);
-  menu.hidden = false;
+  const low = phoneLike();
+  menu.className = low ? "low" : ""; menu.style.left = menu.style.top = "";
+  shade.hidden = !low; menu.hidden = false;
+  if (low) return;
   const w = menu.offsetWidth, h = menu.offsetHeight;
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
   menu.style.top = `${Math.max(8, y + h + 8 > innerHeight ? innerHeight - h - 8 : y)}px`;
   items[0]?.focus({ preventScroll: true });
 }
-const closeMenu = () => { menu.hidden = true; };
+const shade = el("div", { id: "shade", hidden: true });
+menu.before(shade);
+// The dark layer stays a moment longer, so the tap that closes the menu doesn't also press what's under it.
+const closeMenu = () => { if (menu.hidden) return; menu.hidden = true; if (!shade.hidden) { shade.classList.add("off"); setTimeout(() => { shade.classList.remove("off"); shade.hidden = menu.hidden; }, 320); } };
 
 // ---------- reactions ----------
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -560,6 +566,7 @@ function messageMenu(m) {
 }
 function bubble(m, group) {
   const li = makeBubble(m, group);
+  li.msg = m;
   if (m.kind === "info") return li;
   hold(li, () => messageMenu(m), () => emojiBar(m));
   if (li.classList.contains("msg")) {
@@ -687,7 +694,8 @@ function chatScreen() {
       at++;
     }
     // Messages sent close together read as one block.
-    want.forEach(([k, , m], i) => { const p = want[i - 1]?.[2]; if (m) shown.get(k).classList.toggle("cont", !!p && p.from === m.from && !["buzz", "notify", "call", "info"].includes(p.kind) && new Date(m.at) - new Date(p.at) < 180000); });
+    const joins = (p, m) => !!p && !!m && p.from === m.from && ![p.kind, m.kind].some((k) => ["buzz", "notify", "call", "info"].includes(k)) && new Date(m.at) - new Date(p.at) < 180000;
+    want.forEach(([k, , m], i) => { if (!m) return; const li = shown.get(k); li.classList.toggle("cont", joins(want[i - 1]?.[2], m)); li.classList.toggle("more", joins(m, want[i + 1]?.[2])); });
     for (const li of [...outbox.children]) if (all.some((m) => m.mine && m.id > li.at && m.message === li.text)) li.remove();
     const last = all.filter((m) => m.mine && !["info", "call"].includes(m.kind)).at(-1), who = last && last.id === all.filter((m) => m.kind !== "info").at(-1)?.id ? seenBy(last) : [];
     readLine.textContent = !who.length ? "" : c.kind === "direct" ? "Seen" : who.length === now.people.length - 1 ? "Seen by everyone" : `Seen by ${who.length}`;
@@ -844,6 +852,19 @@ function chatScreen() {
   input.addEventListener("keydown", (e) => { if (!e.defaultPrevented && e.key === "Enter" && !e.shiftKey && !isIPhone && !isAndroid) { e.preventDefault(); sendText(); } });
   // One button, two jobs: tap to send text, or hold to talk when there is none.
   holdToTalk(sendButton, () => !input.value.trim(), (clip) => sendClip(c.id, clip), sendText);
+  // The date of what you're looking at, while you scroll back.
+  const dayNow = el("div", { class: "day-now", "aria-hidden": "true" });
+  let dayTimer;
+  scroller.addEventListener("scroll", () => {
+    if (near()) return dayNow.classList.remove("on");
+    const top = scroller.getBoundingClientRect().top + 30;
+    let words = "";
+    for (const d of list.querySelectorAll(".day")) { if (d.getBoundingClientRect().top > top) break; words = d.textContent; }
+    if (!words) return dayNow.classList.remove("on");
+    dayNow.textContent = words; dayNow.style.top = `${scroller.offsetTop + 8}px`; dayNow.classList.add("on");
+    clearTimeout(dayTimer); dayTimer = setTimeout(() => dayNow.classList.remove("on"), 1400);
+  }, { passive: true });
+  if (isIPhone || isAndroid) swipeToReply(list, (m) => !conv(c.id).gone && may(conv(c.id), "who_writes") && !["call", "info", "buzz", "notify"].includes(m.kind), reply);
   scroller.addEventListener("scroll", async () => {
     if (scroller.scrollTop > 60 || !older || !threads.get(c.id)?.size) return;
     older = false;
@@ -865,7 +886,7 @@ function chatScreen() {
   chatBox = el("div", { class: "chat" },
     el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
       tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), more),
-    pinBar, scroller, progress, people, about,
+    pinBar, scroller, dayNow, progress, people, about,
     el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
     el("p", { class: "closed" }, "Only admins can write in this group."),
     el("p", { class: "ended" }, "This person deleted their account. You can't message, buzz or call them."));
@@ -980,7 +1001,9 @@ function cropArea(area, shapes, changed) {
       gif = blob;
       area.replaceChildren(el("img", { class: "crop", src: URL.createObjectURL(blob), alt: "Your GIF" }), el("p", { class: "note" }, "Moving pictures are used whole."));
     } else {
-      crop = Media.cropper(await Media.load(blob));
+      const img = await Media.load(blob), round = Object.keys(shapes).join() === "circle";
+      crop = Media.cropper(img);
+      if (round && Math.min(img.naturalWidth, img.naturalHeight) < 400) toast(`This picture is small (${img.naturalWidth} by ${img.naturalHeight}), so it may look blurry.`);
       const hint = el("p", { class: "note" }, "Drag to move. Pinch or use the slider to zoom.");
       const zoom = el("input", { type: "range", min: "0.4", max: "4", step: "0.02", value: "1", "aria-label": "Zoom", oninput: (e) => crop.zoom(+e.target.value) });
       if (Object.keys(shapes).length === 1) crop.setShape(Object.keys(shapes)[0]);
@@ -990,7 +1013,7 @@ function cropArea(area, shapes, changed) {
   };
   const buttons = el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(async () => use(await Media.pick())) }, "Choose picture"),
     navigator.clipboard?.read && el("button", { class: "wide", onclick: doing(async () => use(await Media.paste())) }, "Paste"));
-  return { buttons, ready: () => !!(crop || gif), result: async () => gif || crop.result(), preview: () => gif ? URL.createObjectURL(gif) : null };
+  return { buttons, ready: () => !!(crop || gif), result: async (face) => gif || crop.result(face), preview: () => gif ? URL.createObjectURL(gif) : null };
 }
 
 // ---------- settings ----------
@@ -1115,9 +1138,9 @@ function profileScreen() {
   name.value = data.me.name;
   const about = el("input", { type: "text", id: "myabout", maxLength: 80, placeholder: "At work till 4" }); about.value = data.me.about || "";
   const pic = cropArea(area, { circle: "Circle" }, () => { save.hidden = false; });
-  save.addEventListener("click", doing(async () => { await api("settings", { avatar: await upload(await pic.result()) }); toast("Picture saved"); render(); }));
+  save.addEventListener("click", doing(async () => { await api("settings", { avatar: await upload(await pic.result(true)) }); toast("Picture saved"); render(); }));
   page("Your profile", { back: wide() ? undefined : () => go("settings") },
-    el("div", { class: "person" }, face(data.me, 112), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "Your friend code")), pic.buttons, el("p", { class: "note" }, "A GIF gives you a moving picture."), area, save,
+    el("div", { class: "person" }, bigFace(data.me, 112), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "Your friend code")), pic.buttons, el("p", { class: "note" }, "A GIF gives you a moving picture."), area, save,
     data.me.avatar && el("button", { class: "plain", onclick: doing(async () => { await api("settings", { avatar: null }); render(); }) }, "Remove picture"),
     el("form", { onsubmit: doing(async () => { await api("rename", { name: name.value }); toast("Name saved"); render(); }) }, el("label", { for: "myname" }, "Your name"), name, el("button", { class: "wide" }, "Save name")),
     el("form", { onsubmit: doing(async () => { await api("settings", { about: about.value }); toast("Saved"); }) }, el("label", { for: "myabout" }, "About you"), about, el("button", { class: "wide" }, "Save")),
@@ -1188,7 +1211,7 @@ function deleteScreen() {
 function render() {
   if (!installed && !skipInstall && !store.get("token") && (isIPhone || isAndroid)) return installScreen();
   if (!store.get("token")) return nameScreen();
-  if (!data) return setup(logo(), el("h1", {}, "Connecting"));
+  if (!data) { paintTop(); side.replaceChildren(); sideUi = null; app.className = "first"; return show(el("div", { class: "opening" }, logo(), el("p", {}, "Connecting"))); }
   if (store.get("step")) return stepScreen(store.get("step"));
   if (canPush && !data.me.subscribed && !skipPush && Notification.permission === "default") return pushScreen();
   if (invite() && view.name === "home") view = { name: "add" };
@@ -1198,6 +1221,7 @@ function render() {
   ({ home: homeScreen, friends: friendsScreen, add: addScreen, newgroup: groupScreen, chat: chatScreen, walkie: walkieScreen, info: infoScreen, editgroup: editGroupScreen,
     maker: makerScreen, words: wordsScreen, recovery: recoveryScreen, settings: settingsScreen, computer: computerScreen, profile: profileScreen, delete: deleteScreen })[view.name]();
   const unread = unreadAll();
+  Back.sync();
   if (navigator.setAppBadge) (unread ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => {});
 }
 

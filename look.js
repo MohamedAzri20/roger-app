@@ -47,7 +47,7 @@ function look() {
   wall.className = own ? "own" : "";
   root.dataset.buttons = BUTTONS[store.get("buttons")] ? store.get("buttons") : "apple";
   const top = p === "plain" ? (dark ? "#000000" : "#E9EBF0") : own ? (dark ? "#10131C" : "#EEF0F4") : PICTURES[p][dark ? "dark" : "light"][0];
-  set("--back", top);
+  set("--back", top); root.style.background = top;
   document.querySelector("meta[name=theme-color]").content = top;
   host?.postMessage({ type: "look", dark, black: false, color: top });
 }
