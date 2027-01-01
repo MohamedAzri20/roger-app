@@ -1,5 +1,5 @@
 // Runs in the background: keeps a copy of Roger on the device so it opens at once, and shows notifications when it's closed.
-const VERSION = 21; // set by tools/release.sh
+const VERSION = 22; // set by tools/release.sh
 importScripts("words.js?v=" + VERSION);
 
 // ---------- the copy on the device ----------

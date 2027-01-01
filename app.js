@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 21;         // raise together with version.json when the screens change
+const SCREENS = 22;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -405,6 +405,8 @@ function paintSide() {
     el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 38)));
   const column = at === "settings" ? sideUi.settings : sideUi.chats;
   if (side.lastChild !== column) side.replaceChildren(flat ? "" : sideUi.rail, column);
+  // One row of buttons for both columns: it has to come back from the settings.
+  if (flat && at !== "settings" && sideUi.dock.parentNode !== sideUi.chats) sideUi.chats.append(sideUi.dock);
   if (flat) paintDock(at);
   if (at === "settings") {
     const kept = column.querySelector(".setnav")?.scrollTop || 0;
