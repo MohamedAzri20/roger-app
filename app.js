@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 22;         // raise together with version.json when the screens change
+const SCREENS = 23;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -1516,16 +1516,21 @@ let hearNow = () => {}, wake = () => {};
 // A line that dropped can leave the open question hanging without an error, so ask again as soon as it's back.
 addEventListener("online", () => { hearNow(); wake(); for (const go of online) go(); online.clear(); });
 async function listen() {
-  let since = null, requests = 0, token = "", pulse;
+  let since = null, requests = 0, token = "", pulse, quick = 0;
   const pause = (ms) => new Promise((r) => { wake = r; setTimeout(r, ms); });
   while (true) {
     if (!store.get("token") || (!host && document.hidden)) { await pause(500); continue; }
     if (token !== store.get("token")) { token = store.get("token"); since = null; pulse = undefined; }
-    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), document.hidden && !pane()?.awake ? 90000 : 45000);
+    // Answers normally take a while. Many quick ones in a row mean something is wrong, so slow down instead of asking without end.
+    if (quick > 15) await pause(3000);
+    const askedAt = Date.now(), stop = new AbortController(), limit = setTimeout(() => stop.abort(), document.hidden && !pane()?.awake ? 90000 : 45000);
     hearNow = () => stop.abort();
     try {
       const out = await api("wait", { since, requests, ...(document.hidden && !pane()?.awake ? { long: true } : { pulse, full: true, open: view.name === "chat" && !document.hidden ? view.id : undefined }) }, stop.signal);
-      if (token !== store.get("token")) continue;
+      if (token !== store.get("token")) { clearTimeout(limit); continue; }
+      // The line dropped halfway through the answer: ask again, and keep our place.
+      if (!Number.isFinite(out.latest)) throw new Error("Half an answer");
+      quick = Date.now() - askedAt < 400 ? quick + 1 : 0;
       const first = since === null, asked = !first && out.requests > requests;
       const changed = !first && (out.latest > since || out.requests !== requests || out.pulse !== pulse);
       since = Math.max(since ?? 0, out.latest); requests = out.requests; pulse = out.pulse;

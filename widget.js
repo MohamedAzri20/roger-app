@@ -27,7 +27,7 @@ const Pane = (() => {
     paint();
     if (!styled) return; // shown once it looks right
     fit();
-    if (!shown) { shown = true; look(); tellHost("show"); hearNow(); }
+    if (!shown) { shown = true; look(); tellHost("show"); check(); hearNow(); }
   }
   function ready() {
     if (win && !win.closed && root?.isConnected && root.ownerDocument === win.document) return true;
@@ -46,6 +46,7 @@ const Pane = (() => {
     doc.addEventListener("pointerdown", (e) => { used(); if (!parts.menu?.contains(e.target)) closeMenu(); if (mode === "chat") markRead(at); });
     doc.addEventListener("keydown", (e) => { used(); if (e.key === "Escape") closeMenu(); });
     doc.addEventListener("contextmenu", (e) => { if (!e.target.closest("input")) e.preventDefault(); });
+    win.addEventListener("resize", () => { tries = 0; check(); });
     for (const ev of ["dragover", "drop"]) doc.addEventListener(ev, (e) => e.preventDefault());
     return true;
   }
@@ -58,11 +59,31 @@ const Pane = (() => {
     for (const k of ["mode", "buttons", "sharp", "press", "solid"]) if (from.dataset[k]) to.dataset[k] = from.dataset[k];
     size = ""; fit();
   }
+  // Windows can show everything larger (125%, 150%...). The window's size is asked for, then checked against
+  // what the page really got, and corrected until it fits.
+  let scale = Math.min(4, Math.max(.4, Number(store.get("panescale")) || 1)), tries = 0, checkTimer;
   function fit() {
     if (!root || !styled) return;
-    const high = Math.ceil(root.getBoundingClientRect().height);
-    if (high < 40 || size === String(high)) return;
-    size = String(high); tellHost("size", { w: 330, h: high });
+    const box = root.getBoundingClientRect(), high = Math.ceil(330 * box.height / (box.width || 330));
+    if (high < 40 || size === `${high} ${scale}`) return;
+    if (!size.startsWith(`${high} `)) tries = 0;
+    size = `${high} ${scale}`;
+    tellHost("size", { w: Math.round(330 * scale), h: Math.ceil(high * scale) });
+    check();
+  }
+  // Roger for Windows 1.3 makes the window at most 600 dots wide. Past that, what is in it gets smaller instead.
+  const MOST = 600;
+  function check() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => {
+      const got = win && !win.closed && styled ? win.innerWidth : 0, zoom = Number(root?.style.zoom) || 1;
+      if (got < 60 || Math.abs(got - 330 * zoom) <= 2 || tries++ > 5) return;
+      const full = 330 * scale >= MOST - 1 && got < 328;
+      root.style.zoom = full ? String(got / 330) : "";
+      scale = full ? MOST / 330 : Math.min(4, Math.max(.4, scale * 330 / got));
+      store.set("panescale", String(Math.round(scale * 1000) / 1000));
+      size = ""; const left = tries; fit(); tries = left;
+    }, 130);
   }
 
   // ---------- building ----------
