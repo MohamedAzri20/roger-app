@@ -256,6 +256,7 @@ const Calls = (() => {
     layer.hidden = true; layer.replaceChildren();
     document.body.classList.remove("in-call"); if (data) paintTop();
     if (me.call) { hushed.add(me.call); api("call_leave", { call: me.call, peer: me.peer }).catch(() => {}).then(() => refresh()); }
+    Pane.private(false); Pane.update();
     if (why) toast(why);
     Sounds.hangup();
   }
@@ -266,10 +267,12 @@ const Calls = (() => {
     sendPicture(); tellState();
   }
   async function flip() { s.front = !s.front; s.cam?.stop(); s.cam = await getCam(s.front); sendPicture(); tellState(); }
-  async function share() {
+  // The widget asks from its own window, because that is where the click was.
+  async function share(from = window) {
+    if (!from.navigator) from = window;
     if (s.screen) { s.screen.stop(); s.screen = null; return sendPicture(), tellState(); }
     let track;
-    try { track = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20 } }, audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include" })).getVideoTracks()[0]; }
+    try { track = (await from.navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20 } }, audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include" })).getVideoTracks()[0]; }
     catch (e) { if (e.name === "NotAllowedError") return; throw new Error("Screen sharing didn't start. Try again."); }
     if (!s) return track.stop();
     track.contentHint = "detail"; // sharp text matters more than smooth motion
@@ -379,9 +382,11 @@ const Calls = (() => {
   }
   function paint() {
     if (!s || !ui) return;
+    Pane.private(!!s.screen);
     const all = [...s.people.values(), s.self], sharing = all.find((p) => !p.me && p.state?.screen);
     // One person fills the call: whoever shares a screen, was picked, or spoke last. The rest sit in a strip.
     const others = [...s.people.values()], big = sharing || (all.includes(s.pinned) && s.pinned) || (others.includes(s.speaker) && s.speaker) || others[0] || s.self;
+    s.big = big;
     let at = 0;
     all.forEach((p) => {
       if (p.tile.parentNode !== ui.stage) { ui.stage.append(p.tile); p.tile.play(); }
@@ -396,11 +401,12 @@ const Calls = (() => {
     ui.mic.classList.toggle("off", !s.micOn); ui.mic.lastChild.textContent = s.micOn ? "Mute" : "Unmute"; ui.mic.firstChild.replaceWith(icon(s.micOn ? "mic" : "micoff"));
     set(ui.cam, !!s.cam, "Camera"); if (phone) set(ui.speaker, !s.ear, "Speaker"); set(ui.share, !!s.screen, s.screen ? "Stop sharing" : "Share");
     if (ui.flip) ui.flip.hidden = !s.cam || !!s.screen;
-    clockTick();
+    clockTick(); Pane.update();
   }
 
   // ---- incoming ----
-  function stopRinging() { if (ringing) Sounds.hush(); ringing = null; clearInterval(ringTimer); ringer.hidden = true; ringer.replaceChildren(); }
+  let ringInfo = null;
+  function stopRinging() { if (ringing) { Sounds.hush(); setTimeout(Pane.update); } ringing = ringInfo = null; clearInterval(ringTimer); ringer.hidden = true; ringer.replaceChildren(); }
   function sync(calls) {
     const c = calls.find((x) => x.ring && !hushed.has(x.id));
     if (!c || s) { if (ringing) stopRinging(); return; }
@@ -409,9 +415,12 @@ const Calls = (() => {
     ringing = c.id;
     const chat = conv(c.group), who = chat?.people.find((p) => p.id === c.fromId) || { id: c.fromId, name: c.from };
     const answer = (video) => () => { hushed.add(c.id); go("chat", { id: c.group }); open(c.group, video, c.id); };
+    const decline = () => { hushed.add(c.id); stopRinging(); api("call_decline", { call: c.id }).catch(() => {}); };
+    ringInfo = { id: c.id, who, video: c.video, group: chat?.kind === "group" ? chat.name : "", answer: (video) => answer(video)(), decline };
+    setTimeout(Pane.update);
     ringer.replaceChildren(el("div", { class: "card" }, face(who, 112), el("h2", {}, c.from), el("p", { class: "note" }, `${c.video ? "Video" : "Voice"} call${chat?.kind === "group" ? ` in ${chat.name}` : ""}`),
       el("div", { class: "answer" },
-        el("button", { class: "no", onclick: () => { hushed.add(c.id); stopRinging(); api("call_decline", { call: c.id }).catch(() => {}); } }, icon("end"), "Decline"),
+        el("button", { class: "no", onclick: decline }, icon("end"), "Decline"),
         c.video && el("button", { onclick: answer(false) }, icon("phone"), "Voice only"),
         el("button", { class: "yes", onclick: answer(c.video) }, icon(c.video ? "video" : "phone"), "Answer"))));
     ringer.hidden = false;
@@ -425,5 +434,13 @@ const Calls = (() => {
   addEventListener("pagehide", () => {
     if (s?.call) fetch(window.ROGER_URL, { method: "POST", keepalive: true, headers: { "content-type": "application/json", "x-roger-device": store.get("token") }, body: JSON.stringify({ action: "call_leave", call: s.call, peer: s.peer }) });
   });
-  return { start: (group, video) => open(group, video), join: (c) => open(c.group, c.video, c.id), sync, get busy() { return !!s; }, get call() { return s?.call; } };
+  return { start: (group, video) => open(group, video), join: (c) => open(c.group, c.video, c.id), sync, get busy() { return !!s; }, get call() { return s?.call; },
+    // For the widget.
+    get ringing() { return ringInfo; }, share,
+    press: (what) => (what === "end" ? end() : ui?.[what]?.click()),
+    view() {
+      if (!s || !ui) return null;
+      const b = s.big && !s.big.me ? s.big : null, st = b?.state || {}, live = b?.pc.connectionState === "connected";
+      return { key: s.peer, group: s.group, began: !!s.began, time: ui.time.textContent, mic: s.micOn, cam: !!s.cam, sharing: !!s.screen, canShare, big: live && (st.cam || st.screen) ? b.stream : null, bigScreen: !!st.screen, self: s.self.stream };
+    } };
 })();

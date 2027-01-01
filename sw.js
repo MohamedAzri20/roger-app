@@ -1,11 +1,11 @@
 // Runs in the background: keeps a copy of Roger on the device so it opens at once, and shows notifications when it's closed.
-const VERSION = 20; // set by tools/release.sh
+const VERSION = 21; // set by tools/release.sh
 importScripts("words.js?v=" + VERSION);
 
 // ---------- the copy on the device ----------
 // One box per version, filled completely or not at all, so old and new files never mix.
 const SHELL = `roger-shell-${VERSION}`, ASSETS = "roger-assets", home = self.registration.scope;
-const PARTS = ["style.css", "look.js", "config.js", "words.js", "sounds.js", "media.js", "lock.js", "app.js", "group.js", "files.js", "stickers.js", "setup.js", "call.js", "native.js", "extras.js", "start.js"];
+const PARTS = ["style.css", "look.js", "config.js", "words.js", "sounds.js", "media.js", "lock.js", "app.js", "group.js", "files.js", "stickers.js", "setup.js", "call.js", "native.js", "extras.js", "widget.js", "start.js"];
 async function keepAll() {
   // Ask the web, not the browser's own store, and check that the page really is this version: the site can lag behind for a minute.
   const get = async (f) => { const res = await fetch(new Request(home + f, { cache: "reload" })); if (!res.ok) throw new Error(`${f}: ${res.status}`); return res; };

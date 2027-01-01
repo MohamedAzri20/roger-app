@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 20;         // raise together with version.json when the screens change
+const SCREENS = 21;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -56,6 +56,8 @@ const ICONS = {
   palette: "M12 3a9 9 0 0 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11h.01M10.500 7.500h.01M15 7.800h.01", moon: "M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z",
   sound: "M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", laptop: "M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2 19h20", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
   radio: "M6.500 9h8A1.500 1.500 0 0 1 16 10.500v9a1.500 1.500 0 0 1-1.500 1.500h-8A1.500 1.500 0 0 1 5 19.500v-9A1.500 1.500 0 0 1 6.500 9zM7.500 9V3M8 12.500h5M8 15h5M10.500 18h.01M15.500 6.500a3 3 0 0 1 3 3M15.500 3a6.500 6.500 0 0 1 6.500 6.500",
+  eye: "M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z", eyeoff: "M4 4l16 16M9.500 5.800A9.500 9.500 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a17 17 0 0 1-3 3.700M6.200 7.700A16 16 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-.900",
+  popout: "M20 10V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M13 13h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", out: "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4",
   copy: "M9 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM4 15V5a2 2 0 0 1 2-2h9", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20",
   refresh: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4", check: "M5 12.500l4.500 4.500L19 7.500", next: "M9 5l7 7-7 7",
   attach: "M20 11.500l-8 8a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.700 17.200a1.700 1.700 0 0 1-2.400-2.400L15 7", file: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5M8.500 13h7M8.500 17h5", pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6", smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.500 10h.01M15.500 10h.01M8.500 14.500c1.800 2.300 5.200 2.300 7 0",
@@ -78,7 +80,10 @@ roomy.addEventListener("change", () => { chatUi = null; if (data) render(); });
 const show = (...kids) => mainBox.replaceChildren(...kids);
 
 let toastTimer;
+// Other files come later than this one, and the widget only exists on computers.
+const pane = () => (typeof Pane === "undefined" ? null : Pane);
 function toast(text) {
+  pane()?.say(text);
   // An open sheet covers everything else, so the message has to sit inside it.
   (sheet.open ? sheet : document.body).append(toastBox);
   toastBox.textContent = text;
@@ -105,7 +110,7 @@ async function request(url, body, headers, stop) {
 // Online means: Roger is open in front of you. On a computer, five minutes without touching it counts as away.
 let lastInput = Date.now(), saidHere = false;
 const device = isIPhone || isAndroid ? "phone" : "computer";
-const amHere = () => !document.hidden && (device === "phone" || Date.now() - lastInput < 300000);
+const amHere = () => (!document.hidden || pane()?.awake) && (device === "phone" || Date.now() - lastInput < 300000);
 ["pointerdown", "pointermove", "keydown", "wheel"].forEach((k) => addEventListener(k, () => { lastInput = Date.now(); }, { passive: true, capture: true }));
 function sayAway() {
   if (!saidHere || !store.get("token")) return;
@@ -153,7 +158,7 @@ function absorb(out, fields = {}) {
     lastOut = rest;
     lastTimer ||= setTimeout(keepLast, 1500);
   }
-  if (out.convs) { data = Fades.clean(out); Calls.sync(out.calls || []); }
+  if (out.convs) { data = Fades.clean(out); Calls.sync(out.calls || []); setTimeout(() => pane()?.update()); }
   if (out.reads) readBy.set(out.open, out.reads);
   if (out.messages) {
     Files.arrived(out.messages);
@@ -980,7 +985,7 @@ function chatScreen() {
   const buzz = el("button", { class: "round fill", "aria-label": "Buzz", title: "Buzz: make their phone vibrate", onclick: ring("buzz") }, icon("buzz"));
   chatBox = el("div", { class: "chat" },
     el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
-      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), compact() && tool("search", "Search in this chat", async () => searchSheet(conv(c.id))), more),
+      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), Pane.can && tool("popout", Pane.pinned() === c.id ? "Close the widget" : "Open as a widget", async () => { Pane.toggle(c.id); chatUi = null; render(); }), compact() && tool("search", "Search in this chat", async () => searchSheet(conv(c.id))), more),
     pinBar, scroller, dayNow, progress, people, about,
     compact() ? el("div", { class: "write" }, photo, sticker, el("div", { class: "field" }, input), sendButton, buzz, radio) : el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
     el("p", { class: "closed" }, "Only admins can write in this group."),
@@ -1429,7 +1434,7 @@ function render() {
 const redrawable = () => !store.get("step") && ["home", "friends", "chat"].includes(view.name) && !sheet.open;
 let refreshing = false, again = false;
 async function refresh(evenHidden = false, given = null) {
-  if (!store.get("token") || (document.hidden && evenHidden !== true)) return;
+  if (!store.get("token") || (document.hidden && evenHidden !== true && !pane()?.awake)) return;
   if (refreshing) { again = true; return; }
   refreshing = true;
   const empty = !data;
@@ -1487,7 +1492,7 @@ async function start() {
 }
 
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; if (!store.get("token") || view.name === "settings") render(); });
-document.addEventListener("visibilitychange", () => { if (document.hidden) sayAway(); else { lastInput = Date.now(); again = false; refresh(); hearNow(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { sayAway(); if (host) hearNow(); /* the open question would mark new messages as read */ } else { lastInput = Date.now(); again = false; refresh(); hearNow(); } });
 const lookForUpdate = () => checkUpdate().catch(() => {});
 lookForUpdate(); setInterval(lookForUpdate, 6 * 3600e3);
 setInterval(refresh, 30000); // in case a waiting question was lost
@@ -1514,10 +1519,10 @@ async function listen() {
   while (true) {
     if (!store.get("token") || (!host && document.hidden)) { await pause(500); continue; }
     if (token !== store.get("token")) { token = store.get("token"); since = null; pulse = undefined; }
-    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), document.hidden ? 90000 : 45000);
+    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), document.hidden && !pane()?.awake ? 90000 : 45000);
     hearNow = () => stop.abort();
     try {
-      const out = await api("wait", { since, requests, ...(document.hidden ? { long: true } : { pulse, full: true, open: view.name === "chat" ? view.id : undefined }) }, stop.signal);
+      const out = await api("wait", { since, requests, ...(document.hidden && !pane()?.awake ? { long: true } : { pulse, full: true, open: view.name === "chat" && !document.hidden ? view.id : undefined }) }, stop.signal);
       if (token !== store.get("token")) continue;
       const first = since === null, asked = !first && out.requests > requests;
       const changed = !first && (out.latest > since || out.requests !== requests || out.pulse !== pulse);
@@ -1526,7 +1531,7 @@ async function listen() {
         if (asked && out.asker) tell({ kind: "friend", from: out.asker });
         for (const d of out.news) {
           if (d.kind === "buzz") for (let i = 0; i < (d.urgent ? 3 : 1); i++) setTimeout(() => Sounds.play(soundNow("buzz", d.group)), i * 900);
-          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) { tell(d); if (!["buzz", "call", "notify"].includes(d.kind)) Sounds.play(soundNow("msg", d.group)); }
+          if (d.kind === "call" || !(document.hasFocus() && view.id === d.group)) { if (!pane()?.covers(d.group)) tell(d); if (!["buzz", "call", "notify"].includes(d.kind)) Sounds.play(soundNow("msg", d.group)); }
         }
       } else if (!data?.me.subscribed && out.news.some((d) => d.kind === "buzz")) Sounds.play(soundNow("buzz", out.news.find((d) => d.kind === "buzz").group)); // no push here, so make the sound ourselves
       if (changed || first) refresh(out.news.some((d) => d.kind === "call"), out.state);
@@ -1536,11 +1541,13 @@ async function listen() {
 }
 function tell(d) {
   const [title, body] = notificationWords(d);
-  host.postMessage({ type: "notify", title, body: body.replace("Tap to", "Click to"), group: d.group || "", friends: d.kind === "friend", quiet: d.kind === "notify" || d.kind === "buzz", raise: d.kind === "call" });
+  host.postMessage({ type: "notify", title, body: body.replace("Tap to", "Click to"), group: d.group || "", friends: d.kind === "friend", quiet: d.kind === "notify" || d.kind === "buzz", raise: d.kind === "call" && !pane()?.shown });
 }
 if (host) {
   host.addEventListener("message", async ({ data: d }) => {
     if (d.update === "failed") toast("The update didn't work. Try again later.");
+    else if (d.pane === "dismissed") Pane.dismissed();
+    else if (d.window) Pane.main(d.window === "hidden");
     else if (d.friends) go("friends");
     else if (d.show && data) { await refresh(); if (conv(d.show)) go("chat", { id: d.show }); }
   });

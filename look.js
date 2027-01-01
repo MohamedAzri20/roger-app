@@ -64,6 +64,7 @@ function look() {
   const top = p === "plain" ? (dark ? "#000000" : "#E9EBF0") : own ? (dark ? "#10131C" : "#EEF0F4") : PICTURES[p][dark ? "dark" : "light"][0];
   set("--back", top); root.style.background = top;
   document.querySelector("meta[name=theme-color]").content = top;
+  if (typeof Pane !== "undefined") Pane.look();
   host?.postMessage({ type: "look", dark, black: false, color: top });
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", look);

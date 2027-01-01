@@ -28,6 +28,7 @@ const oldWindows = () => host && !window.ROGER_MIC; // versions before 1.2.0 sai
 function mediaTrouble(e, again) {
   if (!e.blocked) return toast(e.message);
   if (oldWindows()) return openSheet("Update Roger first", el("p", {}, "This version of Roger for Windows has a bug that blocks the microphone and camera. Version 1.2.0 fixes it."), el("button", { class: "main", onclick: () => { sheet.close(); go("settings", { part: "updates" }); } }, "Go to updates"));
+  host?.postMessage({ type: "window", do: "show" }); // the widget is too small for this
   openSheet(`Allow the ${e.what}`, el("p", {}, e.message), blockedHelp(e.what), el("section", { class: "list" },
     host && el("button", { class: "wide", onclick: () => host.postMessage({ type: "open", what: e.what }) }, "Open Windows settings"),
     again && el("button", { class: "main", onclick: () => { sheet.close(); again(); } }, "Try again")));
