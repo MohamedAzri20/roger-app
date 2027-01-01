@@ -25,8 +25,9 @@ const Calls = (() => {
   function sendPicture() {
     const track = s.screen || s.cam || null;
     for (const p of s.people.values()) p.video?.replaceTrack(track).catch(() => {});
+    // Your own screen is never shown back to you: it would repeat itself endlessly.
     s.self.stream.getVideoTracks().forEach((t) => s.self.stream.removeTrack(t));
-    if (track) s.self.stream.addTrack(track);
+    if (s.cam) s.self.stream.addTrack(s.cam);
     tuneAll(); paint();
   }
 
@@ -268,7 +269,7 @@ const Calls = (() => {
   async function share() {
     if (s.screen) { s.screen.stop(); s.screen = null; return sendPicture(), tellState(); }
     let track;
-    try { track = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20 } }, audio: false })).getVideoTracks()[0]; }
+    try { track = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20 } }, audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include" })).getVideoTracks()[0]; }
     catch (e) { if (e.name === "NotAllowedError") return; throw new Error("Screen sharing didn't start. Try again."); }
     if (!s) return track.stop();
     track.contentHint = "detail"; // sharp text matters more than smooth motion
@@ -327,10 +328,10 @@ const Calls = (() => {
     video.addEventListener("resize", box.fit); video.addEventListener("loadedmetadata", box.fit);
     box.paint = () => {
       const st = self ? mine() : p.state || {}, live = self || p.pc.connectionState === "connected";
-      box.classList.toggle("seen", !!(st.cam || st.screen) && live);
-      box.classList.toggle("screen", !!st.screen);
-      box.classList.toggle("mirror", self && s.front && !st.screen);
-      name.replaceChildren(...(st.mic ? [] : [icon("micoff")]), self ? (st.screen ? "Your screen" : "You") : st.screen ? `${p.name}'s screen` : p.name, ...(live ? [] : [p.ok ? ", reconnecting" : ", connecting"]));
+      box.classList.toggle("seen", !!(st.cam || st.screen && !self) && live);
+      box.classList.toggle("screen", !!st.screen && !self);
+      box.classList.toggle("mirror", self && s.front);
+      name.replaceChildren(...(st.mic ? [] : [icon("micoff")]), self ? "You" : st.screen ? `${p.name}'s screen` : p.name, ...(live ? [] : [p.ok ? ", reconnecting" : ", connecting"]));
     };
     box.addEventListener("click", () => { if (!s) return; if (box.classList.contains("big")) p.filled = !p.filled; else s.pinned = s.pinned === p ? null : p; paint(); });
     box.addEventListener("dblclick", () => full(box));
@@ -347,6 +348,7 @@ const Calls = (() => {
     s.self.tile = tile(s.self, true);
     const button = (name, label, run, cls = "") => { const b = el("button", { class: cls, onclick: doing(run) }, icon(name), el("span", {}, label)); return b; };
     ui = {
+      mine: el("div", { class: "sharecard", hidden: true }, icon("screen"), el("span", { class: "grow" }, el("b", {}, "You're sharing your screen"), el("span", { class: "note" }, "Everyone in the call sees it. Open what you want to show.")), el("button", { onclick: doing(share) }, "Stop sharing")),
       name: c?.name || "Call", stage: el("div", { class: "tiles" }), time: el("time", {}), who: el("b", {}, c?.name || "Call"), people: el("aside", { class: "people" }),
       mic: button("mic", "Mute", async () => { s.micOn = !s.micOn; if (s.mic) s.mic.enabled = s.micOn; tellState(); paint(); }),
       cam: button("video", "Camera", toggleCam),
@@ -357,7 +359,7 @@ const Calls = (() => {
       list: button("people", "People", async () => { layer.classList.toggle("listed"); set(ui.list, layer.classList.contains("listed"), "People"); }),
     };
     layer.replaceChildren(
-      ui.stage,
+      ui.stage, ui.mine,
       el("header", {}, el("button", { class: "round", "aria-label": "Back to chats", title: "Back to chats", onclick: shrink }, icon("down")), el("div", { class: "island" }, icon("sound"), ui.who, ui.time)),
       ui.people,
       el("footer", {}, [ui.mic, ui.speaker, ui.cam, ui.share, ui.flip, ui.list, !phone && button("chats", "Chat", async () => { shrink(); go("chat", { id: s.group }); }), ui.full], button("end", "Leave", async () => end(), "hang")),
@@ -377,7 +379,7 @@ const Calls = (() => {
   }
   function paint() {
     if (!s || !ui) return;
-    const all = [...s.people.values(), s.self], sharing = all.find((p) => (p.me ? !!s.screen : p.state?.screen));
+    const all = [...s.people.values(), s.self], sharing = all.find((p) => !p.me && p.state?.screen);
     // One person fills the call: whoever shares a screen, was picked, or spoke last. The rest sit in a strip.
     const others = [...s.people.values()], big = sharing || (all.includes(s.pinned) && s.pinned) || (others.includes(s.speaker) && s.speaker) || others[0] || s.self;
     let at = 0;
@@ -388,6 +390,8 @@ const Calls = (() => {
       p.tile.paint(); p.tile.fit();
     });
     ui.stage.className = `tiles n${all.length} ${sharing ? "sharing" : ""}`;
+    layer.classList.toggle("showing", !!s.screen); ui.mine.hidden = !s.screen;
+    s.self.tile.hidden = !!s.screen; // the others see your screen now, not your camera
     paintVoices();
     ui.mic.classList.toggle("off", !s.micOn); ui.mic.lastChild.textContent = s.micOn ? "Mute" : "Unmute"; ui.mic.firstChild.replaceWith(icon(s.micOn ? "mic" : "micoff"));
     set(ui.cam, !!s.cam, "Camera"); if (phone) set(ui.speaker, !s.ear, "Speaker"); set(ui.share, !!s.screen, s.screen ? "Stop sharing" : "Share");

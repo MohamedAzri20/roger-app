@@ -16,7 +16,7 @@ const STICKER_SITES = [
   ["Microsoft Fluent Emoji", "https://github.com/microsoft/fluentui-emoji", "Still, in 3D and flat styles."],
 ];
 
-const SCREENS = 19;         // raise together with version.json when the screens change
+const SCREENS = 20;         // raise together with version.json when the screens change
 let update = null;         // a newer version, once one is found
 let data = null;           // latest answer from the server
 let view = { name: "home" };
@@ -55,6 +55,8 @@ const ICONS = {
   settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z",
   palette: "M12 3a9 9 0 0 0 0 18c1.500 0 2-1 1.500-2.200-.6-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 11h.01M10.500 7.500h.01M15 7.800h.01", moon: "M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500z",
   sound: "M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11", laptop: "M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1zM2 19h20", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
+  radio: "M6.500 9h8A1.500 1.500 0 0 1 16 10.500v9a1.500 1.500 0 0 1-1.500 1.500h-8A1.500 1.500 0 0 1 5 19.500v-9A1.500 1.500 0 0 1 6.500 9zM7.500 9V3M8 12.500h5M8 15h5M10.500 18h.01M15.500 6.500a3 3 0 0 1 3 3M15.500 3a6.500 6.500 0 0 1 6.500 6.500",
+  copy: "M9 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM4 15V5a2 2 0 0 1 2-2h9", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20",
   refresh: "M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4", check: "M5 12.500l4.500 4.500L19 7.500", next: "M9 5l7 7-7 7",
   attach: "M20 11.500l-8 8a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.700 17.200a1.700 1.700 0 0 1-2.400-2.400L15 7", file: "M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5M8.500 13h7M8.500 17h5", pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6", smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.500 10h.01M15.500 10h.01M8.500 14.500c1.800 2.300 5.200 2.300 7 0",
   sticker: "M12 3a9 9 0 1 0 9 9c-5 0-9-4-9-9zM12 3c1 5 4 8 9 9M8.500 14.500c1 1.500 3 2 4.500 1.500",
@@ -70,6 +72,8 @@ const side = el("aside", { id: "side" }), mainBox = el("main", { id: "main" });
 app.append(side, mainBox);
 // Room for two columns: the chat list stays put and the rest opens beside it.
 const roomy = matchMedia("(min-width: 840px)"), wide = () => roomy.matches;
+// Two ways to lay out a big window: one list with everything around the chat, or separate glass panels.
+const compact = () => wide() && store.get("layout") !== "panels";
 roomy.addEventListener("change", () => { chatUi = null; if (data) render(); });
 const show = (...kids) => mainBox.replaceChildren(...kids);
 
@@ -378,26 +382,44 @@ setInterval(() => document.querySelectorAll("[data-since]").forEach((t) => { t.t
 
 function paintSide() {
   app.className = wide() ? "wide" : "";
+  const flat = compact(), root = document.documentElement;
+  root.dataset.layout = wide() ? (flat ? "compact" : "panels") : "phone"; root.dataset.frame = host && window.ROGER_FRAME ? "yes" : "no";
+  if (sideUi && sideUi.flat !== flat) { sideUi = null; chatUi = null; }
   paintTop();
   if (!wide()) { side.replaceChildren(); sideUi = null; return; }
   if (!sideUi) {
     const input = el("input", { type: "search", id: "find", placeholder: "Search", "aria-label": "Search chats", oninput: (e) => { search = e.target.value; paintSide(); },
       onkeydown: (e) => { if (e.key === "Enter") sideUi.list.querySelector(".row")?.click(); if (e.key === "Escape") { search = input.value = ""; input.blur(); paintSide(); } } });
-    sideUi = { rail: el("nav", { class: "rail", "aria-label": "Main" }), list: el("div", { class: "list" }), head: el("h1", {}), strip: el("div", {}), input };
-    sideUi.chats = el("div", { class: "column" }, el("header", { class: "bar" }, sideUi.head, el("button", { class: "round", "aria-label": "Add a friend or group", title: "Add a friend or group", onclick: () => go("add") }, icon("plus"))), sideUi.strip, el("div", { class: "find" }, input), sideUi.list);
+    sideUi = { flat, rail: el("nav", { class: "rail", "aria-label": "Main" }), list: el("div", { class: "list" }), head: el("h1", {}), strip: el("div", {}), me: el("header", { class: "mecard" }), dock: el("nav", { class: "dock", "aria-label": "Main" }), back: el("header", { class: "bar" }), input };
+    sideUi.chats = flat ? el("div", { class: "column" }, sideUi.me, el("div", { class: "find" }, input), sideUi.list, sideUi.dock) : el("div", { class: "column" }, el("header", { class: "bar" }, sideUi.head, el("button", { class: "round", "aria-label": "Add a friend or group", title: "Add a friend or group", onclick: () => go("add") }, icon("plus"))), sideUi.strip, el("div", { class: "find" }, input), sideUi.list);
     sideUi.settings = el("div", { class: "column" });
-    side.replaceChildren(sideUi.rail, sideUi.chats);
+    side.replaceChildren(flat ? "" : sideUi.rail, sideUi.chats);
   }
   const at = { chat: "home", walkie: "home", info: "home", editgroup: "home", home: "home", friends: "friends", add: "friends", newgroup: "friends" }[view.name] || "settings";
   sideUi.rail.replaceChildren(...TABS().map(([name, label, pic, n]) => el("button", { "aria-current": at === name ? "page" : false, title: label, "aria-label": label, onclick: () => go(name) }, icon(pic), badge(n))),
     el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 38)));
   const column = at === "settings" ? sideUi.settings : sideUi.chats;
-  if (side.lastChild !== column) side.replaceChildren(sideUi.rail, column);
-  if (at === "settings") return column.replaceChildren(el("header", { class: "bar" }, el("h1", {}, "Settings")), el("div", { class: "list setnav" }, settingsNav()));
+  if (side.lastChild !== column) side.replaceChildren(flat ? "" : sideUi.rail, column);
+  if (flat) paintDock(at);
+  if (at === "settings") {
+    const kept = column.querySelector(".setnav")?.scrollTop || 0;
+    column.replaceChildren(el("header", { class: "bar" }, flat && el("button", { class: "round", "aria-label": "Back to chats", title: "Back to chats", onclick: () => go("home") }, icon("back")), el("h1", {}, "Settings")), el("div", { class: "list setnav" }, settingsNav()), flat ? sideUi.dock : "");
+    column.querySelector(".setnav").scrollTop = kept;
+    return;
+  }
   sideUi.head.textContent = around().length ? "Here now" : "Chats";
   sideUi.strip.replaceChildren(hereStrip() || "");
   const want = search.trim().toLowerCase(), found = data.convs.filter((c) => c.name.toLowerCase().includes(want));
   sideUi.list.replaceChildren(...(found.length ? found.map(chatRow) : [el("p", { class: "note none" }, want ? "No chat with that name." : "No chats yet.")]));
+}
+// The compact layout: you on top, everything else within reach at the bottom.
+function paintDock(at) {
+  const b = (pic, label, run, on, n) => el("button", { class: "round", title: label, "aria-label": label, "aria-current": on ? "page" : false, onclick: run }, icon(pic), badge(n || 0)), quiet = quietNow();
+  sideUi.me.replaceChildren(el("button", { class: "self", title: "Your profile", "aria-label": "Your profile", onclick: () => go("profile") }, seen(data.me, 44)),
+    el("span", { class: "grow" }, el("b", {}, data.me.name), el("button", { class: "mycodes", title: "Copy your friend code", "aria-label": `Copy your friend code, ${prettyFriend(data.me.code)}`, onclick: doing(async () => { await navigator.clipboard.writeText(prettyFriend(data.me.code)); toast("Your code is copied"); }) }, prettyFriend(data.me.code), icon("copy"))));
+  const quietButton = b("moon", quiet ? "Quiet hours are on. Click to switch off" : "Quiet hours", () => quiet ? api("settings", { quiet_on: false }).then(() => { render(); toast("Quiet hours are off"); }, (e) => toast(e.message)) : go("settings", { part: "quiet" }), false);
+  quietButton.classList.toggle("lit", quiet);
+  sideUi.dock.replaceChildren(b("plus", "Add a friend or group", () => go("add"), view.name === "add"), b("people", "Friends", () => go("friends"), at === "friends" && view.name !== "add", data.requests.length), b("chats", "Chats", () => go("home"), at === "home", 0), quietButton, el("span", { class: "grow" }), b("settings", "Settings", () => go("settings"), at === "settings", update ? 1 : 0));
 }
 const row = (left, title, note, ...right) => [left, el("span", { class: "grow" }, el("span", { class: "title" }, title), note && el("span", { class: "note" }, note)), ...right];
 
@@ -497,7 +519,7 @@ function addScreen() {
   });
   page("Add a friend", { back: () => { invite(""); go("friends"); } },
     el("section", { class: "mycode" }, el("p", {}, "Your code"), el("p", { class: "code" }, prettyFriend(data.me.code)), el("p", { class: "note" }, "It works from anywhere, on any phone."),
-      el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link and code"), el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(myQr) }, "Show my QR code"), el("button", { class: "wide", onclick: doing(scanSheet) }, "Scan a QR code"))),
+      el("button", { class: "main", onclick: doing(inviteFriend) }, "Send my link and code"), el("div", { class: "two" }, el("button", { class: "wide", onclick: doing(myQr) }, "My QR code"), el("button", { class: "wide", onclick: doing(scanSheet) }, "Scan a code"))),
     el("form", { onsubmit: add }, el("label", { for: "code" }, "Got a code, link or message from a friend?"), el("div", { class: "inline" }, input, paste), el("button", { class: "main" }, "Add")),
     el("p", { class: "note" }, "With a code, friends have to accept first. When you scan each other's QR code, you're friends at once. Only friends and people in your groups can buzz you."),
     el("button", { class: "wide", onclick: () => go("newgroup") }, "Make a group instead"));
@@ -611,7 +633,13 @@ function bubble(m, group) {
   hold(li, () => messageMenu(m), () => emojiBar(m));
   if (li.classList.contains("msg")) {
     const b = el("button", { class: "opts", "aria-label": "Message options", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, messageMenu(m), emojiBar(m)); } }, icon("smile"));
-    li.append(b);
+    if (isIPhone || isAndroid) li.append(b);
+    else {
+      b.replaceChildren(icon("more"));
+      const c = conv(view.id), one = (pic, label, run) => el("button", { title: label, "aria-label": label, onclick: run }, icon(pic)), pinned = () => conv(view.id)?.pins?.some((p) => p.id === m.id), plain = !["call", "info", "buzz", "notify"].includes(m.kind);
+      li.append(el("span", { class: "quick" }, plain && may(c, "who_writes") && one("reply", "Reply", () => chatUi.reply(m)), canReact(m) && one("smile", "React", (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [], emojiBar(m)); }),
+        m.message && one("copy", "Copy", doing(async () => { await navigator.clipboard.writeText(m.message); toast("Copied"); })), plain && !c.gone && may(c, "who_edits") && one("pin", "Pin or unpin", doing(async () => { const was = pinned(); await api("pin", { id: m.id, on: !was }); chatUi?.update(); toast(was ? "Unpinned" : "Pinned"); })), b));
+    }
     if (canReact(m)) heartTaps(li, m);
     if (canReact(m) && !isIPhone && !isAndroid) li.addEventListener("dblclick", (e) => { if (e.target.closest("button, a, video, .stick")) return; getSelection().removeAllRanges(); if (may(conv(view.id), "who_writes")) chatUi.reply(m); });
   }
@@ -855,9 +883,10 @@ function chatScreen() {
   }
   function buttons() {
     const text = input.value.trim();
-    sendButton.replaceChildren(icon(text ? "send" : "mic"), el("span", {}, text ? "Send" : "Hold to talk"));
+    sendButton.replaceChildren(icon(text ? "send" : "radio"), el("span", {}, text ? "Send" : "Hold to talk"));
+    if (compact()) sendButton.hidden = !text;
     sendButton.classList.toggle("ready", !!text);
-    sendButton.setAttribute("aria-label", text ? "Send" : "Hold to talk");
+    sendButton.setAttribute("aria-label", text ? "Send" : "Hold to talk"); sendButton.title = text ? "Send" : "Walkie-talkie: hold to talk, tap to open it";
     input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px";
     drafts.set(c.id, input.value);
   }
@@ -914,7 +943,10 @@ function chatScreen() {
   });
   input.addEventListener("keydown", (e) => { if (!e.defaultPrevented && e.key === "Enter" && !e.shiftKey && !isIPhone && !isAndroid) { e.preventDefault(); sendText(); } });
   // One button, two jobs: tap to send text, or hold to talk when there is none.
-  holdToTalk(sendButton, () => !input.value.trim(), (clip) => sendClip(c.id, clip), sendText);
+  const openWalkie = () => go("walkie", { id: c.id });
+  holdToTalk(sendButton, () => !input.value.trim(), (clip) => sendClip(c.id, clip), sendText, openWalkie);
+  const radio = compact() && el("button", { class: "round radio", "aria-label": "Hold to talk", title: "Walkie-talkie: hold to talk, tap to open it" }, icon("radio"));
+  if (radio) holdToTalk(radio, () => true, (clip) => sendClip(c.id, clip), null, openWalkie);
   // The date of what you're looking at, while you scroll back.
   const dayNow = el("div", { class: "day-now", "aria-hidden": "true" });
   let dayTimer;
@@ -948,9 +980,9 @@ function chatScreen() {
   const buzz = el("button", { class: "round fill", "aria-label": "Buzz", title: "Buzz: make their phone vibrate", onclick: ring("buzz") }, icon("buzz"));
   chatBox = el("div", { class: "chat" },
     el("header", { class: "bar" }, !wide() && el("button", { class: "round", "aria-label": "Back to chats", onclick: () => go("home") }, icon("back")), title,
-      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), more),
+      tool("phone", "Voice call", call(false)), tool("video", "Video call", call(true)), compact() && tool("search", "Search in this chat", async () => searchSheet(conv(c.id))), more),
     pinBar, scroller, dayNow, progress, people, about,
-    el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
+    compact() ? el("div", { class: "write" }, photo, sticker, el("div", { class: "field" }, input), sendButton, buzz, radio) : el("div", { class: "write" }, buzz, el("div", { class: "field" }, input, photo, sticker), sendButton),
     el("p", { class: "closed" }, "Only admins can write in this group."),
     el("p", { class: "ended" }, "This person deleted their account. You can't message, buzz or call them."));
   show(chatBox);
@@ -972,7 +1004,8 @@ async function sendClip(id, clip) {
 }
 
 // Press and hold to record, let go to send. Up to 30 seconds.
-function holdToTalk(button, ready, done, tap) {
+// With "quick", a short tap does that instead of recording.
+function holdToTalk(button, ready, done, tap, quick) {
   let rec = null, held = false, timer, started = 0;
   const state = (s) => { button.classList.toggle("live", s === "live"); button.dispatchEvent(new CustomEvent("talk", { detail: s })); };
   async function finish(send) {
@@ -995,6 +1028,7 @@ function holdToTalk(button, ready, done, tap) {
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
     held = true; started = Date.now();
+    if (quick) { const mine = started; await new Promise((r) => setTimeout(r, 190)); if (!held || started !== mine) return; }
     try {
       const r = await Media.record();
       // Let go while the phone was still asking about the microphone.
@@ -1003,7 +1037,7 @@ function holdToTalk(button, ready, done, tap) {
       timer = setTimeout(() => finish(true), 30000);
     } catch (err) { held = false; mediaTrouble(err); }
   });
-  button.addEventListener("pointerup", () => { if (rec) finish(true); held = false; });
+  button.addEventListener("pointerup", () => { const short = quick && held && Date.now() - started < 190; if (rec) finish(true); held = false; if (short) quick(); });
   button.addEventListener("pointercancel", () => finish(false));
   button.addEventListener("contextmenu", (e) => e.preventDefault());
   button.addEventListener("click", () => { if (tap && !ready()) tap(); });
@@ -1175,7 +1209,7 @@ const PART = {
     const set = (k, v) => { store.set(k, v); look(); paint(); }, slider = (label, note, value, ends, run) => line(label, note, el("div", { class: "slide" }, el("span", { class: "note" }, ends[0]), el("input", { type: "range", min: "0", max: "100", step: "5", value: String(value), "aria-label": label, oninput: (e) => { run(e.target.value); look(); } }), el("span", { class: "note" }, ends[1])));
     const say = (text, mine) => el("li", { class: `msg text ${mine ? "mine" : ""}` }, el("p", {}, text), el("time", {}, mine ? "9:42" : "9:41"));
     const TAB = {
-      picture: () => [el("div", { class: "pictures" }, pictureTiles(paint)), store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: () => ownPicture(paint) }, "Change"))],
+      picture: () => [wide() && line("Layout", "How a big window is arranged", choices({ compact: "Compact", panels: "Panels" }, compact() ? "compact" : "panels", (v) => { store.set("layout", v === "panels" ? v : null); paint(); })), el("div", { class: "pictures" }, pictureTiles(paint)), store.get("own") && line("My picture", "Kept on this device only", el("button", { class: "small soft", onclick: () => ownPicture(paint) }, "Change"))],
       colour: () => [line("Light or dark", "", choices({ auto: "Auto", light: "Light", dark: "Dark" }, store.get("mode") === "black" ? "dark" : store.get("mode") || "auto", (m) => set("mode", m))),
         line("Colour", "Buttons and your messages", el("div", { class: "dots" }, Object.entries(ACCENTS).map(([name, [c]]) => el("button", { title: name, "aria-label": name, "aria-pressed": String((ACCENTS[store.get("accent")] ? store.get("accent") : "Amber") === name), style: `--c:${c}`, onclick: () => set("accent", name) })))),
         pictureOf() !== "plain" && slider("Glass", "Clear shows more of the picture", glassOf(), ["Clear", "Solid"], (v) => store.set("glass", v))],
@@ -1292,10 +1326,12 @@ function computerScreen() {
 // ---------- updates ----------
 const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number), i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i]; };
 // The screens come from the web, so they update by loading again. The Windows program has its own setup file.
+const keepUp = async () => { try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* no connection, or the site is changing right now */ } };
 async function checkUpdate() {
   const v = await (await fetch("version.json", { cache: "no-store" })).json();
   const had = !!update;
   update = host && newer(v.windows.version, window.ROGER_WINDOWS || "1.0.0") ? { program: v.windows } : v.screens > SCREENS ? {} : null;
+  if (v.screens > SCREENS) keepUp(); // downloads it quietly; the next start has it
   if (!!update !== had && data) { if (view.part === "updates" || redrawable()) render(); else paintSide(); }
   return update;
 }
@@ -1303,9 +1339,16 @@ async function installUpdate() {
   if (Calls.busy) throw new Error("Finish your call first.");
   const p = update.program;
   if (!p) {
-    // Browsers keep files for a while, so ask for each one again before reloading.
-    const files = [location.pathname, "sw.js", ...[...document.scripts].map((s) => s.src), ...[...document.querySelectorAll("link[rel=stylesheet]")].map((l) => l.href)];
-    await Promise.all(files.map((f) => fetch(f, { cache: "reload" })));
+    // The new version is usually on the device already. If not, fetch it; if that fails, let go of the copy so the web is asked.
+    const box = `roger-shell-${(await (await fetch("version.json", { cache: "no-store" })).json()).screens}`, here = async () => (await caches.has(box)) && !!(await (await caches.open(box)).match(location.origin + location.pathname));
+    if (!await here()) {
+      toast("Getting the new version");
+      await keepUp();
+      const reg = await navigator.serviceWorker?.getRegistration();
+      for (let i = 0; i < 60 && !await here() && (i < 3 || reg?.installing || reg?.waiting); i++) await new Promise((r) => setTimeout(r, 500));
+      if (!await here()) for (const k of await caches.keys()) if (k.startsWith("roger-shell-")) await caches.delete(k);
+    }
+    await new Promise((r) => setTimeout(r, 300)); // the new helper takes over
     return location.reload();
   }
   // Version 1.0.0 can't install updates by itself, so the download page opens in the browser.
@@ -1426,7 +1469,7 @@ let old = false;            // showing what was kept from last time
 async function start() {
   try {
     const last = store.get("token") && !data && JSON.parse(store.get("last") || "null");
-    if (last && Date.now() - last.at < 18 * 3600e3) {
+    if (last && Date.now() - last.at < 60 * 86400e3) {
       for (const [k, u] of Object.entries(last.links)) urls.set(k, u);
       data = { ...Fades.clean(last.out), presence: {}, typing: [], calls: [] }; old = true;
     }
@@ -1504,8 +1547,8 @@ if (host) {
 }
 listen();
 
+navigator.serviceWorker?.register("sw.js").catch((e) => console.warn(e.message));
 if (canPush) {
-  navigator.serviceWorker.register("sw.js");
   navigator.serviceWorker.addEventListener("message", async ({ data: d }) => {
     if (d.friends) go("friends");
     else if (d.show && data) { await refresh(); if (conv(d.show)) go("chat", { id: d.show }); }

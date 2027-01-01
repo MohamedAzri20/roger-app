@@ -343,7 +343,7 @@ dialog > .main { width: 100%; margin-top: 10px; } dialog .line:last-of-type { bo
 .devices { display: grid; gap: 10px; } .preview { position: relative; height: 210px; border-radius: 18px; overflow: hidden; background: #0B0E18; color: #C3CBDB; display: grid; place-items: center; } .preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: 0; } .seen .preview video { opacity: 1; } .nocam .icon { width: 34px; height: 34px; }
 .level { display: flex; gap: 4px; height: 16px; } .level i { flex: 1; border-radius: 3px; background: var(--soft2); } .level .on { background: var(--accent); } .devices select { max-width: 230px; text-overflow: ellipsis; }
 .body .devices { max-width: 480px; padding: 12px 0; }
-.level + .note { margin: 0; } .setup .steps { margin: 12px 0 14px; } .setup .steps ~ .wide { margin: 0; } .devices .line .grow { flex: 1 0 auto; } .devices .line > :last-child { min-width: 0; flex: 0 1 auto; }
+.level + .note { margin: 0; } .setup .steps { margin: 12px 0 14px; } .setup .steps ~ .wide { margin: 0; } 
 .mycode .two { width: min(100%, 320px); } .mycode .two > * { white-space: nowrap; padding-inline: 14px; }
 .msg.poll { min-width: min(320px, 70vw); display: block; padding: 10px 14px 7px; } .msg .poll { padding: 2px 0 4px; }
 .clip { position: relative; } .get { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; border-radius: calc(var(--rb) - 4px); background: rgb(6 8 15 / .45); color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; } .get .icon { width: 46px; height: 46px; padding: 11px 9px 11px 13px; border-radius: 50%; background: rgb(6 8 15 / .6); } .clip:has(.get) video { min-width: 220px; min-height: 130px; }
@@ -510,3 +510,59 @@ div.inline { display: grid; gap: 9px; } div.inline:not(:has(> button)) { grid-te
 [data-wall=yes] .chat .msg:not(.mine, .sticker) { background: color-mix(in srgb, var(--tint) 84%, var(--ink) 10%); }
 [data-wall=yes] .chat :is(.event, .day, .readline, .typing:not(:empty)) { align-self: center; width: fit-content; margin-inline: auto; padding: 4px 12px; border-radius: 14px; background: color-mix(in srgb, var(--tint) 72%, transparent); color: var(--ink); }
 [data-wall=yes] .chat .readline { align-self: flex-end; margin-inline: auto 0; } [data-wall=yes] .chat .readline:empty { padding: 0; }
+
+/* ---------- long names never squeeze the words beside them ---------- */
+.line > .grow { flex: 1 1 40%; min-width: 96px; overflow-wrap: break-word; } .line > select { flex: 0 1 auto; min-width: 0; max-width: 58%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.line > :is(.plain, b, .title:last-child) { max-width: 60%; overflow-wrap: anywhere; text-align: right; } .line > .plain:first-child { max-width: none; text-align: left; }
+
+/* ---------- big windows: the page sits in the middle, its title with it ---------- */
+.wide { --page: clamp(900px, 74%, 1160px); } .wide .body { max-width: var(--page); margin-inline: auto; width: 100%; }
+.wide #main > .bar:not(.chat .bar) { padding-inline: max(20px, calc((100% - clamp(900px, 74%, 1160px)) / 2 + 28px)); } .wide #main > .bar > .round:first-child { margin-left: 0; }
+.column { width: clamp(256px, 23vw, 350px); } .wide .flow { max-width: 1180px; }
+@media (hover: hover) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 26%, transparent) transparent; } }
+
+/* ---------- buttons beside a message, on computers ---------- */
+.quick { position: absolute; top: 50%; left: 100%; transform: translateY(-50%); display: flex; gap: 1px; padding: 0 8px; opacity: 0; pointer-events: none; z-index: 2; } .mine > .quick { left: auto; right: 100%; }
+.quick button, .quick .opts { position: static; display: grid; place-items: center; width: 29px; height: 29px; margin: 0; border-radius: 50%; color: var(--quiet); } .quick .icon { width: 17px; height: 17px; }
+.msg:hover > .quick, .quick:focus-within { opacity: 1; pointer-events: auto; } .quick button:hover { background: var(--soft2); color: var(--ink); } .gone .quick { display: none; }
+.wide .msg { max-width: min(calc(100% - 168px), 560px); } .chat:has(.quick) .scroll { overflow-x: hidden; }
+
+/* ---------- compact layout for big windows ---------- */
+[data-layout=compact] #app.wide { padding: 0; gap: 0; }
+[data-layout=compact] :is(.column, .wide #main) { border-radius: 0; border-width: 0; } [data-layout=compact] .column { border-right: 1px solid var(--line); height: 100%; }
+[data-layout=compact] .wide #side { gap: 0; }
+[data-layout=compact] body:not(:has(#call:not([hidden], .tiny))) #top > b { display: none; }
+[data-layout=compact] .wide :is(.mecard, .bar, .dock) :is(button, input) { -webkit-app-region: no-drag; app-region: no-drag; }
+[data-layout=compact][data-frame=yes] .wide #main .bar { padding-right: 154px; }
+.mecard { display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 16px; } .mecard .grow { min-width: 0; display: grid; justify-items: start; gap: 3px; } .mecard b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mycodes { display: flex; align-items: center; gap: 7px; max-width: 100%; min-height: 24px; padding: 0 10px; border-radius: 12px; background: var(--soft); color: var(--quiet); font-size: 12.5px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; } .mycodes .icon { width: 13px; height: 13px; } .mycodes:hover { background: var(--soft2); color: var(--ink); }
+.dock { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--line); } .dock .round { position: relative; width: 40px; height: 40px; background: var(--soft); color: var(--ink); } .dock .icon { width: 19px; height: 19px; }
+.dock .round:first-child { background: var(--accent); color: var(--on); } .dock [aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); } .dock .lit { color: var(--busy); } .dock .count { position: absolute; top: -4px; right: -4px; }
+[data-layout=compact] .column .list { padding-top: 2px; } [data-layout=compact] .column .bar { padding: 12px 12px 8px 14px; } [data-layout=compact] .column .bar .round { margin: 0; }
+[data-layout=compact] .chat .bar { min-height: 66px; } [data-layout=compact] .bar .round { width: 40px; height: 40px; }
+[data-layout=compact] .chat > .write { align-items: center; gap: 6px; padding: 8px 18px 16px 14px; } [data-layout=compact] .chat > .write > .round { color: var(--quiet); }
+[data-layout=compact] .chat > .write .field { margin: 0 4px; } [data-layout=compact] .chat > .write .talk { width: 48px; height: 48px; padding: 0; justify-content: center; border-radius: min(var(--r), 24px); }
+[data-layout=compact] .chat > .write .talk span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-layout=compact] .chat > .write .round.fill { width: 48px; height: 48px; border-radius: min(var(--r), 24px); background: var(--soft); color: var(--ink); box-shadow: none; } [data-layout=compact] .chat > .write .round.fill:hover { background: var(--soft2); }
+.radio { touch-action: none; user-select: none; -webkit-user-select: none; } [data-layout=compact] .chat > .write .radio { width: 64px; height: 64px; margin-left: 2px; border-radius: min(var(--r), 32px); background: var(--accent); color: var(--on); box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 64%, #000); transition: transform .1s, box-shadow .1s; } .radio .icon { width: 30px !important; height: 30px !important; }
+[data-layout=compact] .chat > .write .radio:is(:active, .live) { transform: translateY(3px); box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 64%, #000); } [data-layout=compact] .chat > .write .radio.live { background: #C22841; color: #fff; box-shadow: 0 1px 0 #7A1427, 0 0 0 6px rgb(194 40 65 / .3); }
+/* The time stands under the last message of a block. */
+[data-layout=compact] .chat .msg > time, [data-layout=compact] .chat .msg.text > time { position: absolute; top: calc(100% + 2px); left: 6px; float: none; margin: 0; padding: 0; white-space: nowrap; color: var(--quiet); opacity: 1; } [data-layout=compact] .chat .msg.mine > time { left: auto; right: 6px; }
+[data-layout=compact] .chat .msg.more > time { display: none; } [data-layout=compact] .chat .msg:not(.more) { margin-bottom: 17px; } [data-layout=compact] .chat .msg:is(.photo, .video) { padding-bottom: 4px; }
+[data-layout=compact] .chat .event { margin: 2px 0; }
+[data-layout=compact] #call.tiny, [data-layout=compact] #top .island { position: fixed; inset: auto auto 76px 12px; transform: none; width: calc(clamp(256px, 23vw, 350px) - 24px); } [data-layout=compact] #call.tiny .mini { width: 100%; } [data-layout=compact] .mini .back { margin-left: auto; } [data-layout=compact] .mini b, [data-layout=compact] #top .island b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+[data-layout=compact] body:is(.in-call, :has(#top .island)) .column .list { padding-bottom: 64px; }
+
+/* ---------- sharing a screen ---------- */
+.sharecard { position: absolute; z-index: 1; top: 66px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: min(520px, calc(100% - 32px)); padding: 12px 12px 12px 18px; border-radius: 22px; background: #1B2134; box-shadow: var(--shade); } .sharecard .grow { min-width: 0; display: grid; } .sharecard > .icon { color: #7BE0A3; }
+.sharecard button { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; background: #C8322E; color: #fff; font-weight: 650; }
+.listed .sharecard { left: calc(50% - 157px); width: min(520px, calc(100% - 346px)); }
+/* Windows puts its own "is sharing" bar at the bottom of the window, so the buttons move up. */
+#call.showing footer { bottom: 84px; } #call.showing .tile.big .tag { bottom: 92px; }
+@media (min-width: 840px) {
+  .sharing .tile:not(.big) { bottom: calc(132px + var(--at) * 112px); width: 160px; height: 102px; } .sharing .tile.big .tag { bottom: auto; top: 72px; right: 20px; }
+  .listed .sharing .tile.big .tag { right: 314px; }
+}
+@media (min-width: 840px) and (max-width: 1240px) { .tiles:not(.sharing) .tile:not(.big) { bottom: calc(132px + var(--at) * 146px); } }
+[data-layout=compact] .chat > .write .radio:hover { background: var(--accent) !important; filter: brightness(1.06); } [data-layout=compact] .chat > .write .radio.live { background: #C22841 !important; filter: none; }
+.quick .opts .icon { stroke-width: 2.6; }
